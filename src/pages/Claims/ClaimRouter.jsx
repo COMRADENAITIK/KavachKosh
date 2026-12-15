@@ -24,12 +24,21 @@ import { scanDocumentAndDraftClaim } from '../../ai/geminiService';
 import { downloadClaimPdf } from '../../services/pdfClaim';
 import { saveClaimLocal } from '../../db/localStore';
 import { sanitizeText, sanitizeWageAmount, validateImageUpload } from '../../services/sanitize';
+import { playProofSealed } from '../../services/soundFx';
 
 /**
  * Claim router: photo of a wage slip + spoken grievance in, a routed, bilingual
  * claim letter out — addressed to the authority that can actually act on it.
  */
-export default function ClaimRouter({ lang, contract, worker, pendingClaim, onAiMode, onClaim }) {
+export default function ClaimRouter({
+  lang,
+  contract,
+  worker,
+  pendingClaim,
+  onAiMode,
+  onClaim,
+  onSyncRequest,
+}) {
   const { speak, startListening, stopListening, isListening, sttSupported } = useVoice();
   const cameraRef = useRef(null);
   const uploadRef = useRef(null);
@@ -157,15 +166,18 @@ export default function ClaimRouter({ lang, contract, worker, pendingClaim, onAi
         language: lang,
       };
 
+      let savedRecord = record;
       try {
-        await saveClaimLocal(record);
+        savedRecord = (await saveClaimLocal(record)) || record;
       } catch {
         /* claim still renders from memory */
       }
 
-      setClaim(record);
-      onClaim?.(record);
+      playProofSealed();
+      setClaim(savedRecord);
+      onClaim?.(savedRecord);
       onAiMode?.(result?._meta?.mode === 'live' ? 'live' : 'demo');
+      onSyncRequest?.();
 
       const spoken =
         lang === 'hi-IN'
@@ -177,7 +189,7 @@ export default function ClaimRouter({ lang, contract, worker, pendingClaim, onAi
     } finally {
       setProcessing(false);
     }
-  }, [grievance, imageFile, lang, contract, worker, pendingClaim, onAiMode, onClaim, speak]);
+  }, [grievance, imageFile, lang, contract, worker, pendingClaim, onAiMode, onClaim, onSyncRequest, speak]);
 
   const savePdf = () => {
     if (!claim) return;
@@ -200,6 +212,7 @@ export default function ClaimRouter({ lang, contract, worker, pendingClaim, onAi
         claim.contract_proof_hash || ''
       );
       setPdfState('done');
+      playProofSealed();
       speak(L(lang, 'पीडीएफ डाउनलोड हो गई।', 'PDF downloaded.'), lang);
     } catch {
       setPdfState('error');

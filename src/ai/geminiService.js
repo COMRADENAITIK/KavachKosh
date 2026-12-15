@@ -2,7 +2,7 @@ import { GoogleGenAI } from '@google/genai';
 import defaultSchemes from '../data/schemes.json';
 import { sanitizeText, sanitizeWageAmount } from '../services/sanitize.js';
 
-const DEFAULT_MODELS = ['gemini-2.5-flash', 'gemini-2.0-flash'];
+const DEFAULT_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-3.5-flash', 'gemini-3.6-flash'];
 const DEFAULT_TIMEOUT_MS = 18000;
 const rejectedAuthKeys = new Set();
 
@@ -38,6 +38,44 @@ function getConfiguredKeys(explicitKeys) {
   return candidates
     .map((c) => ({ ...c, key: typeof c.key === 'string' ? c.key.trim() : '' }))
     .filter((c) => c.key.length > 0);
+}
+
+/**
+ * Returns true when at least one Gemini API key is configured in env.
+ */
+export function hasConfiguredGeminiKey() {
+  return getConfiguredKeys().length > 0;
+}
+
+/**
+ * Returns true when a configured key matches Google AI Studio (`AIza...` or `AQ....`)
+ * format and has not been rejected with a 401/403 during this session.
+ */
+export function isLiveGeminiReady() {
+  const keys = getConfiguredKeys().filter((entry) => !rejectedAuthKeys.has(entry.key));
+  return keys.some((entry) => entry.key.startsWith('AIza') || entry.key.startsWith('AQ.'));
+}
+
+/**
+ * Runs a single minimal request against live Gemini Flash models to verify connectivity.
+ */
+export async function testGeminiConnection(options = {}) {
+  const res = await runWithKeyFailover({
+    keys: options.keys,
+    models: options.models || DEFAULT_MODELS,
+    timeoutMs: options.timeoutMs ?? 12000,
+    clientFactory: options.clientFactory,
+    runRequest: async (client, model) => {
+      const response = await client.models.generateContent({
+        model,
+        contents: [{ role: 'user', parts: [{ text: 'Reply with ONLY the word OK.' }] }],
+      });
+      return { text: String(response.text || '').trim() };
+    },
+  });
+  return res.ok
+    ? { ok: true, keyUsed: res.keyUsed, model: res.model, text: res.data?.text || 'OK' }
+    : { ok: false, reason: res.reason };
 }
 
 async function blobToBase64(blob) {
@@ -102,8 +140,16 @@ async function runWithKeyFailover({
         if (isAuthError && useDefaultClient) {
           rejectedAuthKeys.add(key);
         }
-        const isModelNotFound = err?.status === 404 || msg.includes('not found') || msg.includes('model');
-        if (isModelNotFound) {
+        const isModelRetryable =
+          err?.status === 404 ||
+          err?.status === 503 ||
+          err?.status === 408 ||
+          msg.includes('not found') ||
+          msg.includes('model') ||
+          msg.includes('high demand') ||
+          msg.includes('unavailable') ||
+          msg.includes('timed out');
+        if (isModelRetryable) {
           continue; // Try fallback model on same key first
         }
         break; // Rate limit, auth, quota, or network failure -> fail over to backup key

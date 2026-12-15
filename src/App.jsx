@@ -1,14 +1,27 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Header from './components/Header';
 import BottomNav from './components/BottomNav';
+import SplashScreen from './components/SplashScreen';
 import OnboardingAuth from './pages/Auth/OnboardingAuth';
 import ContractRecorder from './pages/ContractRecorder';
 import WageLedger from './pages/Ledger/WageLedger';
 import ClaimRouter from './pages/Claims/ClaimRouter';
 import SubsidyMatcher from './pages/Subsidies/SubsidyMatcher';
-import { clearAllLocalData, getContractsLocal, getWageLogsLocal } from './db/localStore';
+import {
+  clearAllLocalData,
+  getClaimsLocal,
+  getContractsLocal,
+  getWageLogsLocal,
+} from './db/localStore';
 import { speak } from './hooks/useVoice';
 import { L } from './components/lib/i18n';
+import { isLiveGeminiReady, testGeminiConnection } from './ai/geminiService';
+import {
+  deleteCloudWorkerData,
+  isSupabaseConfigured,
+  registerWorkerCloud,
+  syncOfflineData,
+} from './services/supabaseClient';
 
 const LANG_KEY = 'kavachkosh.lang';
 const WORKER_KEY = 'kavachkosh.worker';
@@ -38,17 +51,17 @@ function sanitizeWorkerProfile(profile) {
 
 /**
  * KavachKosh shell: a phone-width column that survives both a 6" exhibition
- * handset and a 15" laptop, holding the language + contract state every screen
- * shares.
+ * handset and a 15" laptop, holding the language, splash, live AI/cloud sync,
+ * and contract state every screen shares.
  */
 export default function App() {
+  const [showSplash, setShowSplash] = useState(true);
   const [lang, setLang] = useState(() => readStored(LANG_KEY) || 'hi-IN');
   const [worker, setWorker] = useState(() => {
     const raw = readStored(WORKER_KEY);
     if (!raw) return null;
     try {
-      const parsed = sanitizeWorkerProfile(JSON.parse(raw));
-      return parsed;
+      return sanitizeWorkerProfile(JSON.parse(raw));
     } catch {
       return null;
     }
@@ -56,8 +69,29 @@ export default function App() {
   const [tab, setTab] = useState('record');
   const [contract, setContract] = useState(null);
   const [wageLogs, setWageLogs] = useState([]);
-  const [aiMode, setAiMode] = useState('demo');
+  const [aiMode, setAiMode] = useState(() => (isLiveGeminiReady() ? 'checking' : 'demo'));
+  const [cloudSynced, setCloudSynced] = useState(false);
   const [pendingClaim, setPendingClaim] = useState(null);
+  const [sampleTrigger, setSampleTrigger] = useState(0);
+
+  const cloudConfigured = isSupabaseConfigured();
+
+  const runCloudSync = useCallback(async () => {
+    if (!isSupabaseConfigured()) {
+      setCloudSynced(false);
+      return;
+    }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      setCloudSynced(false);
+      return;
+    }
+    try {
+      const res = await syncOfflineData({ workerId: worker?.cloud_id || null });
+      setCloudSynced(Boolean(res?.ok));
+    } catch {
+      setCloudSynced(false);
+    }
+  }, [worker?.cloud_id]);
 
   useEffect(() => {
     let alive = true;
@@ -70,11 +104,32 @@ export default function App() {
       } catch {
         /* first run or blocked storage — start empty */
       }
+
+      if (isLiveGeminiReady()) {
+        const check = await testGeminiConnection().catch(() => ({ ok: false }));
+        if (alive) setAiMode(check.ok ? 'live' : 'demo');
+      } else if (alive) {
+        setAiMode('demo');
+      }
+
+      await runCloudSync();
     })();
+
+    const onOnline = () => {
+      runCloudSync();
+    };
+    const onOffline = () => {
+      setCloudSynced(false);
+    };
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+
     return () => {
       alive = false;
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
     };
-  }, []);
+  }, [runCloudSync]);
 
   const changeLang = useCallback((next) => {
     setLang(next);
@@ -91,6 +146,22 @@ export default function App() {
       setWorker(safe);
       writeStored(WORKER_KEY, JSON.stringify(safe));
       if (safe?.preferred_language) changeLang(safe.preferred_language);
+      if (isSupabaseConfigured() && safe?.phone) {
+        registerWorkerCloud(safe)
+          .then((res) => {
+            if (res?.ok) {
+              setCloudSynced(true);
+              if (res.data?.id) {
+                setWorker((prev) => {
+                  const next = prev ? { ...prev, cloud_id: res.data.id } : prev;
+                  if (next) writeStored(WORKER_KEY, JSON.stringify(next));
+                  return next;
+                });
+              }
+            }
+          })
+          .catch(() => {});
+      }
     },
     [changeLang]
   );
@@ -102,25 +173,75 @@ export default function App() {
   }, []);
 
   const handleDeleteAllData = useCallback(async () => {
+    let contractClientIds = [];
+    let wageClientIds = [];
+    let claimClientIds = [];
+    let audioPaths = [];
+
+    try {
+      const [contracts, logs, claims] = await Promise.all([
+        getContractsLocal(),
+        getWageLogsLocal(),
+        getClaimsLocal(),
+      ]);
+      contractClientIds = [...new Set([...contracts.map((c) => c.client_id), contract?.client_id].filter(Boolean))];
+      audioPaths = [
+        ...new Set(
+          contracts
+            .map((c) => c.audio_path || (c.audio_blob && c.client_id ? `contracts/${c.client_id}.webm` : null))
+            .filter(Boolean)
+        ),
+      ];
+      wageClientIds = [
+        ...new Set([...logs.map((w) => w.client_id), ...wageLogs.map((w) => w.client_id)].filter(Boolean)),
+      ];
+      claimClientIds = claims.map((cl) => cl.client_id).filter(Boolean);
+    } catch {
+      /* proceed with local wipe even if read fails */
+    }
+
+    if (isSupabaseConfigured()) {
+      await deleteCloudWorkerData({
+        phone: worker?.phone || '',
+        workerId: worker?.cloud_id || null,
+        contractClientIds,
+        wageClientIds,
+        claimClientIds,
+        audioPaths,
+      }).catch(() => {});
+    }
+
     await clearAllLocalData();
     speak(
-      L(lang, 'आपका सारा डेटा हटा दिया गया है।', 'All your local data has been deleted.'),
+      L(
+        lang,
+        'आपका सारा डेटा और क्लाउड रिकॉर्ड हटा दिया गया है।',
+        'All your local and cloud data has been deleted.'
+      ),
       lang
     );
     setWorker(null);
     setContract(null);
     setWageLogs([]);
     setPendingClaim(null);
-    setAiMode('demo');
+    setCloudSynced(false);
     setTab('record');
-  }, [lang]);
+  }, [lang, worker, contract, wageLogs]);
 
   const handleAddLog = useCallback((entry) => {
     const clientId =
       globalThis.crypto?.randomUUID != null
         ? `wage_${globalThis.crypto.randomUUID()}`
         : `wage_${Date.now()}`;
-    setWageLogs((prev) => [{ ...entry, client_id: clientId, created_at: new Date().toISOString() }, ...prev]);
+    setWageLogs((prev) => [
+      { ...entry, client_id: entry.client_id || clientId, created_at: entry.created_at || new Date().toISOString() },
+      ...prev,
+    ]);
+  }, []);
+
+  const handleRunSampleContract = useCallback(() => {
+    setTab('record');
+    setSampleTrigger((count) => count + 1);
   }, []);
 
   const shortfall = useMemo(() => {
@@ -146,6 +267,7 @@ export default function App() {
           onUpdateWorker={handleUpdateWorker}
           onFileClaim={openClaim}
           onGoRecord={() => setTab('record')}
+          onSyncRequest={runCloudSync}
         />
       );
     }
@@ -157,6 +279,7 @@ export default function App() {
           worker={worker}
           pendingClaim={pendingClaim}
           onAiMode={setAiMode}
+          onSyncRequest={runCloudSync}
         />
       );
     }
@@ -177,28 +300,50 @@ export default function App() {
         onContract={setContract}
         onAiMode={setAiMode}
         onGoLedger={() => setTab('ledger')}
+        onSyncRequest={runCloudSync}
+        sampleTrigger={sampleTrigger}
       />
     );
-  }, [tab, lang, contract, wageLogs, worker, pendingClaim, handleAddLog, handleUpdateWorker, openClaim]);
+  }, [
+    tab,
+    lang,
+    contract,
+    wageLogs,
+    worker,
+    pendingClaim,
+    sampleTrigger,
+    handleAddLog,
+    handleUpdateWorker,
+    openClaim,
+    runCloudSync,
+  ]);
 
   if (!worker) {
     return (
-      <div className="mx-auto min-h-screen w-full max-w-md overflow-x-hidden bg-canvas kk-phone-frame">
+      <div className="mx-auto min-h-screen w-full max-w-md overflow-x-clip bg-canvas kk-phone-frame">
+        {showSplash ? <SplashScreen lang={lang} onDone={() => setShowSplash(false)} /> : null}
         <OnboardingAuth lang={lang} setLang={changeLang} onAuthed={handleAuthed} />
       </div>
     );
   }
 
   return (
-    <div className="mx-auto flex min-h-screen w-full max-w-md flex-col overflow-x-hidden bg-canvas kk-phone-frame">
+    <div className="mx-auto flex min-h-screen w-full max-w-md flex-col overflow-x-clip bg-canvas kk-phone-frame">
+      {showSplash ? <SplashScreen lang={lang} onDone={() => setShowSplash(false)} /> : null}
       <Header
         lang={lang}
         onToggleLang={toggleLang}
         aiMode={aiMode}
+        cloudSynced={cloudSynced}
+        cloudConfigured={cloudConfigured}
         worker={worker}
+        onSyncNow={runCloudSync}
+        onRunSampleContract={handleRunSampleContract}
         onDeleteAllData={handleDeleteAllData}
       />
-      <main key={tab} className="min-w-0 flex-1 kk-tab-enter">{page}</main>
+      <main key={tab} className="min-w-0 flex-1 kk-tab-enter">
+        {page}
+      </main>
       <BottomNav tab={tab} onChange={setTab} lang={lang} alertCount={shortfall > 0 ? 1 : 0} />
     </div>
   );

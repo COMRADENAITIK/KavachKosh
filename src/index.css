@@ -193,7 +193,7 @@
 }
 
 .kk-tap:active {
-  transform: scale(0.975);
+  transform: scale(0.98);
 }
 
 .kk-no-scrollbar {
@@ -263,6 +263,40 @@
   outline-offset: -1px;
 }
 
+@keyframes kk-splash-logo {
+  0% {
+    transform: scale(0.82);
+    opacity: 0;
+  }
+  65% {
+    transform: scale(1.03);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes kk-splash-text {
+  0% {
+    transform: translateY(10px);
+    opacity: 0;
+  }
+  100% {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+.kk-splash-logo {
+  animation: kk-splash-logo 0.65s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.kk-splash-text {
+  animation: kk-splash-text 0.45s cubic-bezier(0.16, 1, 0.3, 1) 0.05s both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .kk-ring::before,
   .kk-ring::after,
@@ -272,6 +306,8 @@
   .kk-fade,
   .kk-tab-enter,
   .kk-seal-in,
+  .kk-splash-logo,
+  .kk-splash-text,
   .kk-spin {
     animation: none !important;
   }

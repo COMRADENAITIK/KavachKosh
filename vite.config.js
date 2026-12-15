@@ -23,21 +23,37 @@ export default defineConfig({
     tailwindcss(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['icon.svg'],
+      includeAssets: [
+        'icon.svg',
+        'assets/kavachkosh-logo.png',
+        'assets/kavachkosh-logo-192.png',
+      ],
       manifest: {
         name: 'KavachKosh',
         short_name: 'KavachKosh',
         description: 'Voice-first AI PWA protecting informal workers from wage theft and welfare leakage.',
         theme_color: '#1e3a5f',
-        background_color: '#ffffff',
+        background_color: '#f7f9fb',
         display: 'standalone',
         start_url: '/',
         icons: [
           {
+            src: '/assets/kavachkosh-logo-192.png',
+            sizes: '192x192',
+            type: 'image/png',
+            purpose: 'any',
+          },
+          {
+            src: '/assets/kavachkosh-logo.png',
+            sizes: '512x512',
+            type: 'image/png',
+            purpose: 'any maskable',
+          },
+          {
             src: 'icon.svg',
             sizes: 'any',
             type: 'image/svg+xml',
-            purpose: 'any maskable',
+            purpose: 'any',
           },
         ],
       },

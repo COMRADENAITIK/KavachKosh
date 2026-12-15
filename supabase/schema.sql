@@ -214,3 +214,8 @@ CREATE POLICY "kavachkosh_contract_audio_update" ON storage.objects
   FOR UPDATE TO anon, authenticated
   USING (bucket_id = 'contract-audio')
   WITH CHECK (bucket_id = 'contract-audio');
+
+DROP POLICY IF EXISTS "kavachkosh_contract_audio_delete" ON storage.objects;
+CREATE POLICY "kavachkosh_contract_audio_delete" ON storage.objects
+  FOR DELETE TO anon, authenticated
+  USING (bucket_id = 'contract-audio');

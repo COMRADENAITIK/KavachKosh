@@ -1,5 +1,6 @@
 import { FileText, Gift, Mic, Wallet } from 'lucide-react';
 import { L } from './lib/i18n';
+import { playTap } from '../services/soundFx';
 
 export const TABS = [
   { id: 'record', icon: Mic, hi: 'रिकॉर्ड', en: 'Record' },
@@ -26,7 +27,10 @@ export default function BottomNav({ tab, onChange, lang = 'hi-IN', alertCount = 
             <li key={item.id} className="flex-1">
               <button
                 type="button"
-                onClick={() => onChange(item.id)}
+                onClick={() => {
+                  if (!active) playTap();
+                  onChange(item.id);
+                }}
                 aria-current={active ? 'page' : undefined}
                 className="kk-tap flex w-full min-h-[62px] flex-col items-center justify-center gap-1 rounded-2xl px-1 py-1"
               >

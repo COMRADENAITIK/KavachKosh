@@ -92,7 +92,7 @@ export async function getUnsyncedRecords() {
   };
 }
 
-export async function markRecordSynced(storeName, clientId, remoteId = null) {
+export async function markRecordSynced(storeName, clientId, remoteId = null, extraFields = null) {
   if (!STORES.includes(storeName)) {
     throw new Error(`Invalid localStore name: ${storeName}`);
   }
@@ -101,8 +101,10 @@ export async function markRecordSynced(storeName, clientId, remoteId = null) {
   if (!existing) {
     return null;
   }
+  const safeExtra = extraFields && typeof extraFields === 'object' ? extraFields : {};
   const updated = {
     ...existing,
+    ...safeExtra,
     synced: true,
     remote_id: remoteId ?? existing.remote_id ?? null,
     synced_at: new Date().toISOString(),

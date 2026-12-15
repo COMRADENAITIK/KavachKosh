@@ -24,15 +24,43 @@ import { hasPublicAsset } from '../components/lib/mediaAssets';
 import { extractVerbalContract } from '../ai/geminiService';
 import { generateContractHash } from '../services/cryptoProof';
 import { saveContractLocal } from '../db/localStore';
+import { sanitizeText, sanitizeWageAmount } from '../services/sanitize';
+import { playProofSealed, playRecordStart, playRecordStop, playTap } from '../services/soundFx';
 
 const DEFAULT_WAVE = [0.35, 0.55, 0.85, 0.6, 0.95, 0.65, 0.8, 0.5, 0.35];
+
+function readOptionalPosition() {
+  if (typeof navigator === 'undefined' || !navigator.geolocation?.getCurrentPosition) {
+    return Promise.resolve(null);
+  }
+  return new Promise((resolve) => {
+    navigator.geolocation.getCurrentPosition(
+      (pos) =>
+        resolve({
+          lat: Number(pos.coords.latitude.toFixed(5)),
+          lng: Number(pos.coords.longitude.toFixed(5)),
+          accuracy_m: Math.round(pos.coords.accuracy || 0),
+        }),
+      () => resolve(null),
+      { enableHighAccuracy: false, timeout: 3500, maximumAge: 120000 }
+    );
+  });
+}
 
 /**
  * Screen 1 of the worker journey: record the verbal agreement, turn it into a
  * structured contract, and stamp it with a SHA-256 proof the contractor cannot
  * quietly edit later.
  */
-export default function ContractRecorder({ lang, contract, onContract, onAiMode, onGoLedger }) {
+export default function ContractRecorder({
+  lang,
+  contract,
+  onContract,
+  onAiMode,
+  onGoLedger,
+  onSyncRequest,
+  sampleTrigger = 0,
+}) {
   const { speak } = useVoice();
   const [mode, setMode] = useState('single');
   const [recording, setRecording] = useState(false);
@@ -52,6 +80,21 @@ export default function ContractRecorder({ lang, contract, onContract, onAiMode,
   const audioRef = useRef(null);
   const audioCtxRef = useRef(null);
   const rafRef = useRef(null);
+  const gpsPromiseRef = useRef(null);
+  const handledSampleRef = useRef(0);
+  const [isOnline, setIsOnline] = useState(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine !== false : true
+  );
+
+  useEffect(() => {
+    const syncOnline = () => setIsOnline(navigator.onLine !== false);
+    window.addEventListener('online', syncOnline);
+    window.addEventListener('offline', syncOnline);
+    return () => {
+      window.removeEventListener('online', syncOnline);
+      window.removeEventListener('offline', syncOnline);
+    };
+  }, []);
 
   const stopWaveform = useCallback(() => {
     if (rafRef.current) {
@@ -115,6 +158,8 @@ export default function ContractRecorder({ lang, contract, onContract, onAiMode,
       const timestamp = new Date().toISOString();
 
       try {
+        const gpsPromise = gpsPromiseRef.current || readOptionalPosition();
+        gpsPromiseRef.current = null;
         let data;
         try {
           data = await extractVerbalContract(blob, lang);
@@ -140,32 +185,55 @@ export default function ContractRecorder({ lang, contract, onContract, onAiMode,
           };
         }
 
+        const gpsCoords = await Promise.race([
+          gpsPromise,
+          new Promise((resolve) => setTimeout(() => resolve(null), 900)),
+        ]);
+
+        const cleanData = {
+          ...data,
+          employer_name: sanitizeText(data?.employer_name, { maxLength: 120, allowNewlines: false }) || 'Unknown Employer',
+          work_type: sanitizeText(data?.work_type, { maxLength: 120, allowNewlines: false }) || 'General Labour',
+          daily_wage_inr: sanitizeWageAmount(data?.daily_wage_inr, { min: 0, max: 100000 }),
+          duration_days: Math.max(1, Math.min(3650, Math.round(Number(data?.duration_days || 1)) || 1)),
+          location:
+            sanitizeText(data?.location, { maxLength: 140, allowNewlines: false }) ||
+            (gpsCoords ? `GPS ${gpsCoords.lat}, ${gpsCoords.lng}` : 'Work Site'),
+          transcript_original: sanitizeText(data?.transcript_original, { maxLength: 2000 }),
+          summary_spoken: sanitizeText(data?.summary_spoken, { maxLength: 500, allowNewlines: false }),
+        };
+
         let proofHash = '';
         try {
-          proofHash = await generateContractHash(blob, data, timestamp);
+          proofHash = await generateContractHash(blob, cleanData, timestamp);
         } catch {
           proofHash = '';
         }
 
         const record = {
-          ...data,
+          ...cleanData,
           proof_hash: proofHash,
           proof_timestamp: timestamp,
           briefing_mode: mode,
           audio_source: source,
+          audio_blob: blob,
           audio_size_bytes: blob.size,
           audio_mime: blob.type,
+          gps_coords: gpsCoords || undefined,
           language: lang,
         };
 
+        let savedRecord = record;
         try {
-          await saveContractLocal(record);
+          savedRecord = (await saveContractLocal(record)) || record;
         } catch {
           /* offline storage may be unavailable in private windows */
         }
 
-        onContract?.(record);
+        if (proofHash) playProofSealed();
+        onContract?.(savedRecord);
         onAiMode?.(data?._meta?.mode === 'live' ? 'live' : 'demo');
+        onSyncRequest?.();
 
         const spoken =
           data.summary_spoken ||
@@ -183,7 +251,7 @@ export default function ContractRecorder({ lang, contract, onContract, onAiMode,
         setProcessing(false);
       }
     },
-    [lang, mode, onAiMode, onContract, speak]
+    [lang, mode, onAiMode, onContract, onSyncRequest, speak]
   );
 
   const startRecording = async () => {
@@ -222,7 +290,9 @@ export default function ContractRecorder({ lang, contract, onContract, onAiMode,
           );
       };
 
+      gpsPromiseRef.current = readOptionalPosition();
       recorder.start();
+      playRecordStart();
       startWaveform(stream);
       setSeconds(0);
       setRecording(true);
@@ -243,6 +313,7 @@ export default function ContractRecorder({ lang, contract, onContract, onAiMode,
 
   const stopRecording = () => {
     setRecording(false);
+    playRecordStop();
     stopWaveform();
     try {
       recorderRef.current?.stop();
@@ -252,10 +323,18 @@ export default function ContractRecorder({ lang, contract, onContract, onAiMode,
     recorderRef.current = null;
   };
 
-  const useDemoAudio = () => {
+  const useDemoAudio = useCallback(() => {
+    playTap();
     setSeconds(0);
     processAudio(makeDemoContractAudio(), 'sample');
-  };
+  }, [processAudio]);
+
+  useEffect(() => {
+    if (sampleTrigger > 0 && sampleTrigger !== handledSampleRef.current) {
+      handledSampleRef.current = sampleTrigger;
+      useDemoAudio();
+    }
+  }, [sampleTrigger, useDemoAudio]);
 
   const replayAudio = () => {
     if (!blobRef.current) return;
@@ -273,6 +352,7 @@ export default function ContractRecorder({ lang, contract, onContract, onAiMode,
 
   const copyHash = async () => {
     if (!contract?.proof_hash) return;
+    playTap();
     try {
       await navigator.clipboard.writeText(contract.proof_hash);
       setCopied(true);
@@ -382,17 +462,19 @@ export default function ContractRecorder({ lang, contract, onContract, onAiMode,
           )}
         </div>
 
-        <div className="mt-4 w-full">
-          <button
-            type="button"
-            onClick={useDemoAudio}
-            disabled={processing || recording}
-            className="kk-tap flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl bg-ink/6 text-[13px] font-bold text-ink ring-1 ring-line disabled:opacity-50"
-          >
-            <Sparkles size={16} strokeWidth={2.5} className="text-saffron-deep" />
-            {L(lang, 'डेमो ऑडियो चलाएं (प्रदर्शनी)', 'Use sample demo audio (exhibition)')}
-          </button>
-        </div>
+        {!isOnline || error ? (
+          <div className="mt-4 w-full">
+            <button
+              type="button"
+              onClick={useDemoAudio}
+              disabled={processing || recording}
+              className="kk-tap flex min-h-11 w-full items-center justify-center gap-2 rounded-2xl bg-ink/6 text-[12.5px] font-bold text-ink ring-1 ring-line disabled:opacity-50"
+            >
+              <Sparkles size={15} strokeWidth={2.5} className="text-saffron-deep" />
+              {L(lang, 'ऑफ़लाइन / डेमो ऑडियो चलाएं', 'Use offline sample contract audio')}
+            </button>
+          </div>
+        ) : null}
       </Card>
 
       {processing ? (

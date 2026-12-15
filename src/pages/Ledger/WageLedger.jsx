@@ -20,6 +20,7 @@ import { inr, L, shortDate } from '../../components/lib/i18n';
 import { saveWageLogLocal } from '../../db/localStore';
 import { generatePinSalt, hashPin, verifyPin } from '../../services/cryptoProof';
 import { sanitizeWageAmount } from '../../services/sanitize';
+import { playProofSealed, playTap, playTheftAlert } from '../../services/soundFx';
 
 /**
  * Daily wage ledger: what was promised, what actually reached the worker's
@@ -34,6 +35,7 @@ export default function WageLedger({
   onUpdateWorker,
   onFileClaim,
   onGoRecord,
+  onSyncRequest,
 }) {
   const expectedPerDay = Number(contract?.daily_wage_inr || 0);
   const [amount, setAmount] = useState('');
@@ -64,6 +66,7 @@ export default function WageLedger({
 
   const openPin = () => {
     if (!amount || Number(amount) <= 0) return;
+    playTap();
     setPin('');
     setPinError('');
     setPinOpen(true);
@@ -104,13 +107,21 @@ export default function WageLedger({
         pin_confirmed: true,
       };
 
+      let savedEntry = entry;
       try {
-        await saveWageLogLocal(entry);
+        savedEntry = (await saveWageLogLocal(entry)) || entry;
       } catch {
         /* the ledger still works in memory when IndexedDB is blocked */
       }
 
-      onAddLog?.(entry);
+      if (savedEntry.paid_wage_inr < savedEntry.expected_wage_inr) {
+        playTheftAlert();
+      } else {
+        playProofSealed();
+      }
+
+      onAddLog?.(savedEntry);
+      onSyncRequest?.();
       setPinOpen(false);
       setPin('');
       setAmount('');

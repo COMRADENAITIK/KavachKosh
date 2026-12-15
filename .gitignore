@@ -23,6 +23,8 @@ googleapi.env
 logs/
 *.log
 *.zip
+screenshots/
+Gemini_Generated_Image_*.png
 npm-debug.log*
 .DS_Store
 Thumbs.db

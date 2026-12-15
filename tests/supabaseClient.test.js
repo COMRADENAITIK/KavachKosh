@@ -5,8 +5,16 @@ import {
   saveContract,
   saveWageLog,
   syncOfflineData,
+  registerWorkerCloud,
+  deleteCloudWorkerData,
 } from '../src/services/supabaseClient.js';
-import { saveContractLocal, saveWageLogLocal, clearLocalStore, getUnsyncedRecords } from '../src/db/localStore.js';
+import {
+  saveContractLocal,
+  saveWageLogLocal,
+  getContractByIdLocal,
+  clearLocalStore,
+  getUnsyncedRecords,
+} from '../src/db/localStore.js';
 
 describe('supabaseClient offline-safe sync', () => {
   beforeEach(async () => {
@@ -74,5 +82,114 @@ describe('supabaseClient offline-safe sync', () => {
     const remaining = await getUnsyncedRecords();
     expect(remaining.contracts).toHaveLength(0);
     expect(remaining.wage_logs).toHaveLength(0);
+  });
+
+  it('registers worker profile without plaintext PIN and deletes cloud records on privacy wipe', async () => {
+    const upsertPayloadSpy = vi.fn();
+    const deleteInSpy = vi.fn(async () => ({ error: null }));
+    const deleteEqSpy = vi.fn(async () => ({ error: null }));
+    const storageRemoveSpy = vi.fn(async () => ({ data: [], error: null }));
+
+    const fakeClient = {
+      storage: {
+        from: vi.fn(() => ({
+          remove: storageRemoveSpy,
+        })),
+      },
+      from: vi.fn(() => ({
+        upsert: (row) => {
+          upsertPayloadSpy(row);
+          return {
+            select: () => ({
+              single: async () => ({ data: { id: 'worker-uuid-1', ...row }, error: null }),
+            }),
+          };
+        },
+        delete: () => ({
+          in: deleteInSpy,
+          eq: deleteEqSpy,
+        }),
+      })),
+    };
+
+    const workerRes = await registerWorkerCloud(
+      { phone: '9876543210', preferred_language: 'hi-IN', pin: '1234', pin_hash: 'deadbeef' },
+      { client: fakeClient, isOnline: true }
+    );
+    expect(workerRes.ok).toBe(true);
+    expect(upsertPayloadSpy).toHaveBeenCalledTimes(1);
+    const sentWorker = upsertPayloadSpy.mock.calls[0][0];
+    expect(sentWorker.pin).toBeUndefined();
+    expect(sentWorker.phone).toBe('9876543210');
+
+    const delRes = await deleteCloudWorkerData(
+      {
+        phone: '9876543210',
+        contractClientIds: ['c1'],
+        wageClientIds: ['w1'],
+        claimClientIds: ['cl1'],
+        audioPaths: ['contracts/c1.webm'],
+      },
+      { client: fakeClient, isOnline: true }
+    );
+    expect(delRes.ok).toBe(true);
+    expect(deleteInSpy).toHaveBeenCalledTimes(3);
+    expect(deleteEqSpy).toHaveBeenCalledTimes(1);
+    expect(storageRemoveSpy).toHaveBeenCalledWith(['contracts/c1.webm']);
+  });
+
+  it('persists synced audio_path locally and wipes cloud rows by workerId when deleting', async () => {
+    const deleteEqSpy = vi.fn(async () => ({ error: null }));
+    const deleteInSpy = vi.fn(async () => ({ error: null }));
+    const storageRemoveSpy = vi.fn(async () => ({ data: [], error: null }));
+
+    const fakeClient = {
+      storage: {
+        from: vi.fn(() => ({
+          upload: vi.fn(async () => ({ data: { path: 'contracts/c_audio.webm' }, error: null })),
+          createSignedUrl: vi.fn(async () => ({ data: { signedUrl: 'https://example.supabase.co/s' }, error: null })),
+          remove: storageRemoveSpy,
+        })),
+      },
+      from: vi.fn(() => ({
+        upsert: (row) => ({
+          select: () => ({
+            single: async () => ({ data: { id: 'remote-c-audio', ...row }, error: null }),
+          }),
+        }),
+        delete: () => ({
+          in: deleteInSpy,
+          eq: deleteEqSpy,
+        }),
+      })),
+    };
+
+    await saveContractLocal({
+      client_id: 'c_audio',
+      employer_name: 'Verma Works',
+      work_type: 'Mason',
+      daily_wage_inr: 650,
+      duration_days: 3,
+      proof_hash: 'hash-a',
+      audio_blob: new Blob(['audio-bytes'], { type: 'audio/webm' }),
+    });
+
+    const syncRes = await syncOfflineData({ client: fakeClient, isOnline: true, workerId: 'worker-uuid-9' });
+    expect(syncRes.ok).toBe(true);
+    const localAfterSync = await getContractByIdLocal('c_audio');
+    expect(localAfterSync.audio_path).toBe('contracts/c_audio.webm');
+
+    const delRes = await deleteCloudWorkerData(
+      {
+        phone: '9876543210',
+        workerId: 'worker-uuid-9',
+        audioPaths: [localAfterSync.audio_path],
+      },
+      { client: fakeClient, isOnline: true }
+    );
+    expect(delRes.ok).toBe(true);
+    expect(deleteEqSpy).toHaveBeenCalledWith('worker_id', 'worker-uuid-9');
+    expect(deleteEqSpy).toHaveBeenCalledWith('phone', '9876543210');
+    expect(storageRemoveSpy).toHaveBeenCalledWith(['contracts/c_audio.webm']);
   });
 });

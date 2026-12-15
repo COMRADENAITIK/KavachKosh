@@ -1,6 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
 import { getUnsyncedRecords, markRecordSynced } from '../db/localStore.js';
-import { sanitizeText, sanitizeWageAmount } from './sanitize.js';
+import { sanitizePhone, sanitizeText, sanitizeWageAmount } from './sanitize.js';
 
 const AUDIO_BUCKET = 'contract-audio';
 const CONTRACT_STATUSES = new Set(['active', 'completed', 'disputed', 'settled']);
@@ -207,10 +207,18 @@ export async function syncOfflineData(options = {}) {
       }
     }
 
-    const res = await saveContract({ ...contract, audio_path: audioPath, audio_url: audioUrl }, options);
+    const res = await saveContract(
+      {
+        ...contract,
+        worker_id: contract.worker_id || options.workerId || null,
+        audio_path: audioPath,
+        audio_url: audioUrl,
+      },
+      options
+    );
     if (res.ok && res.data?.id) {
       contractIdMap.set(contract.client_id, res.data.id);
-      await markRecordSynced('contracts', contract.client_id, res.data.id);
+      await markRecordSynced('contracts', contract.client_id, res.data.id, audioPath ? { audio_path: audioPath } : null);
       syncedCounts.contracts += 1;
     } else if (!res.ok) {
       errors.push({ store: 'contracts', client_id: contract.client_id, error: res.error });
@@ -220,7 +228,10 @@ export async function syncOfflineData(options = {}) {
   for (const wage of unsynced.wage_logs) {
     const resolvedContractId =
       wage.contract_id || contractIdMap.get(wage.contract_client_id) || null;
-    const res = await saveWageLog({ ...wage, contract_id: resolvedContractId }, options);
+    const res = await saveWageLog(
+      { ...wage, worker_id: wage.worker_id || options.workerId || null, contract_id: resolvedContractId },
+      options
+    );
     if (res.ok) {
       await markRecordSynced('wage_logs', wage.client_id, res.data?.id ?? null);
       syncedCounts.wage_logs += 1;
@@ -232,7 +243,10 @@ export async function syncOfflineData(options = {}) {
   for (const claim of unsynced.claims) {
     const resolvedContractId =
       claim.contract_id || contractIdMap.get(claim.contract_client_id) || null;
-    const res = await saveClaim({ ...claim, contract_id: resolvedContractId }, options);
+    const res = await saveClaim(
+      { ...claim, worker_id: claim.worker_id || options.workerId || null, contract_id: resolvedContractId },
+      options
+    );
     if (res.ok) {
       await markRecordSynced('claims', claim.client_id, res.data?.id ?? null);
       syncedCounts.claims += 1;
@@ -247,4 +261,92 @@ export async function syncOfflineData(options = {}) {
     synced: syncedCounts,
     errors,
   };
+}
+
+/**
+ * Registers or updates a worker profile in `public.workers` without ever storing a plaintext PIN.
+ */
+export async function registerWorkerCloud(workerProfile = {}, options = {}) {
+  const client = options.client !== undefined ? options.client : supabase;
+  if (!client || !isBrowserOnline(options.isOnline)) {
+    return { ok: false, offline: true, data: null, error: 'Supabase unavailable or offline.' };
+  }
+
+  const cleanPhone = sanitizePhone(workerProfile.phone);
+  if (!cleanPhone) {
+    return { ok: false, offline: false, data: null, error: 'Valid phone number required.' };
+  }
+
+  const payload = {
+    client_id: sanitizeText(workerProfile.client_id || `worker_${cleanPhone}`, { maxLength: 100, allowNewlines: false }),
+    phone: cleanPhone,
+    name: sanitizeText(workerProfile.name || 'Worker', { maxLength: 120, allowNewlines: false }) || 'Worker',
+    preferred_language: sanitizeText(workerProfile.preferred_language || 'hi-IN', { maxLength: 16, allowNewlines: false }) || 'hi-IN',
+    occupation: sanitizeText(workerProfile.occupation, { maxLength: 60, allowNewlines: false }) || null,
+    state: sanitizeText(workerProfile.state, { maxLength: 60, allowNewlines: false }) || null,
+  };
+
+  const { data, error } = await client
+    .from('workers')
+    .upsert(payload, { onConflict: 'phone' })
+    .select()
+    .single();
+
+  if (error) {
+    return { ok: false, offline: false, data: null, error: error.message || String(error) };
+  }
+  return { ok: true, offline: false, data, error: null };
+}
+
+/**
+ * Deletes the worker's synced records and audio files from Supabase when "Delete My Data" runs.
+ */
+export async function deleteCloudWorkerData(
+  {
+    phone = '',
+    workerId = null,
+    contractClientIds = [],
+    wageClientIds = [],
+    claimClientIds = [],
+    audioPaths = [],
+  } = {},
+  options = {}
+) {
+  const client = options.client !== undefined ? options.client : supabase;
+  if (!client || !isBrowserOnline(options.isOnline)) {
+    return { ok: false, offline: true, errors: [] };
+  }
+
+  const errors = [];
+  const deleteByClientIds = async (table, ids) => {
+    const cleanIds = [...new Set((ids || []).filter(Boolean))];
+    if (cleanIds.length === 0) return;
+    const { error } = await client.from(table).delete().in('client_id', cleanIds);
+    if (error) errors.push({ table, error: error.message || String(error) });
+  };
+
+  await deleteByClientIds('claims', claimClientIds);
+  await deleteByClientIds('wage_logs', wageClientIds);
+  await deleteByClientIds('contracts', contractClientIds);
+
+  if (workerId) {
+    for (const table of ['claims', 'wage_logs', 'contracts']) {
+      const { error } = await client.from(table).delete().eq('worker_id', workerId);
+      if (error) errors.push({ table, error: error.message || String(error) });
+    }
+  }
+
+  const cleanPhone = sanitizePhone(phone);
+  if (cleanPhone) {
+    const { error } = await client.from('workers').delete().eq('phone', cleanPhone);
+    if (error) errors.push({ table: 'workers', error: error.message || String(error) });
+  }
+
+  const cleanAudioPaths = [...new Set((audioPaths || []).filter(Boolean))];
+  if (cleanAudioPaths.length > 0) {
+    const { error } = await client.storage.from(AUDIO_BUCKET).remove(cleanAudioPaths);
+    if (error) errors.push({ bucket: AUDIO_BUCKET, error: error.message || String(error) });
+  }
+
+  return { ok: errors.length === 0, offline: false, errors };
 }

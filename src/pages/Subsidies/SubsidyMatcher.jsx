@@ -19,6 +19,7 @@ import { inr, isHindi, L } from '../../components/lib/i18n';
 import schemes from '../../data/schemes.json';
 import { matchWelfareSchemes } from '../../ai/geminiService';
 import { sanitizeWageAmount } from '../../services/sanitize';
+import { playProofSealed, playTap } from '../../services/soundFx';
 
 const OCCUPATIONS = [
   { value: 'construction', hi: 'मज़दूर', en: 'Construction' },
@@ -117,6 +118,7 @@ export default function SubsidyMatcher({ lang, contract, worker, onAiMode }) {
         mode: payload?._meta?.mode || 'demo',
       });
       onAiMode?.(payload?._meta?.mode === 'live' ? 'live' : 'demo');
+      playProofSealed();
     } catch {
       setError(L(lang, 'योजनाएं नहीं मिल पाईं। दोबारा कोशिश करें।', 'Could not load schemes. Please retry.'));
     } finally {

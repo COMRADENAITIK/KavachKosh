@@ -16,6 +16,7 @@ import { L } from '../../components/lib/i18n';
 import { hasPublicAsset } from '../../components/lib/mediaAssets';
 import { generatePinSalt, hashPin } from '../../services/cryptoProof';
 import { sanitizePhone } from '../../services/sanitize';
+import { playProofSealed, playTap } from '../../services/soundFx';
 
 const DEMO_OTP = '1234';
 const DEMO_PHONE = '9876543210';
@@ -33,8 +34,7 @@ export default function OnboardingAuth({ lang, setLang, onAuthed }) {
   const [otp, setOtp] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
-  const [heroVideoErr, setHeroVideoErr] = useState(() => !hasPublicAsset('hero-loop.mp4'));
-  const [shieldErr, setShieldErr] = useState(() => !hasPublicAsset('hero-shield.png'));
+  const [logoErr, setLogoErr] = useState(false);
   const [workersErr, setWorkersErr] = useState(() => !hasPublicAsset('onboarding-workers.png'));
   const spokenOnce = useRef('');
 
@@ -63,6 +63,7 @@ export default function OnboardingAuth({ lang, setLang, onAuthed }) {
   }, [screen, lang, say]);
 
   const chooseLanguage = (next) => {
+    playTap();
     setLang(next);
     spokenOnce.current = '';
     speak(
@@ -75,6 +76,7 @@ export default function OnboardingAuth({ lang, setLang, onAuthed }) {
   };
 
   const submitPhone = () => {
+    playTap();
     const cleanPhone = sanitizePhone(phone);
     if (cleanPhone.length !== 10) {
       setNotice(L(lang, '10 अंकों का नंबर डालें।', 'Enter a 10 digit number.'));
@@ -86,6 +88,7 @@ export default function OnboardingAuth({ lang, setLang, onAuthed }) {
   };
 
   const submitPin = () => {
+    playTap();
     if (pin.length !== 4) {
       setNotice(L(lang, '4 अंकों का पिन डालें।', 'Enter a 4 digit PIN.'));
       return;
@@ -104,6 +107,7 @@ export default function OnboardingAuth({ lang, setLang, onAuthed }) {
     try {
       const salt = generatePinSalt();
       const pinHash = await hashPin(pin, salt);
+      playProofSealed();
       speak(L(lang, 'खाता खुल गया।', 'Account unlocked.'), lang);
       onAuthed?.({
         phone,
@@ -156,6 +160,7 @@ export default function OnboardingAuth({ lang, setLang, onAuthed }) {
           timeout: 60000,
         },
       });
+      playProofSealed();
       speak(L(lang, 'फिंगरप्रिंट सत्यापित।', 'Fingerprint verified.'), lang);
       onAuthed?.({ phone, preferred_language: lang, name: '' });
     } catch {
@@ -177,25 +182,13 @@ export default function OnboardingAuth({ lang, setLang, onAuthed }) {
       <div className="flex min-h-screen flex-col bg-canvas px-4 pb-5 pt-6">
         <div className="flex flex-col items-center text-center">
           <div className="relative">
-            <span className="flex h-15 w-15 items-center justify-center overflow-hidden rounded-2xl bg-ink text-saffron shadow-card ring-1 ring-ink/15">
-              {!heroVideoErr ? (
-                <video
-                  src="/assets/hero-loop.mp4"
-                  poster={!shieldErr ? '/assets/hero-shield.png' : undefined}
-                  autoPlay
-                  loop
-                  muted
-                  playsInline
-                  aria-label={L(lang, 'कवचकोष सुरक्षा ढाल', 'KavachKosh shield')}
-                  onError={() => setHeroVideoErr(true)}
-                  className="h-full w-full object-cover"
-                />
-              ) : !shieldErr ? (
+            <span className="flex h-16 w-16 items-center justify-center overflow-hidden rounded-2xl bg-white p-1 text-ink shadow-card ring-1 ring-ink/15">
+              {!logoErr ? (
                 <img
-                  src="/assets/hero-shield.png"
+                  src="/assets/kavachkosh-logo.png"
                   alt={L(lang, 'कवचकोष सुरक्षा ढाल', 'KavachKosh shield')}
-                  onError={() => setShieldErr(true)}
-                  className="h-full w-full object-cover"
+                  onError={() => setLogoErr(true)}
+                  className="h-full w-full object-contain"
                 />
               ) : (
                 <ShieldCheck size={30} strokeWidth={2.4} />
