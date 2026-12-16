@@ -1,8 +1,8 @@
 # KavachKosh — Live Exhibition Voice Demo Scripts
 
-Use these **3 realistic 10–15 second Hindi verbal contract scripts** when testing **Screen 2 (`ContractRecorder`)** with a live microphone at the exhibition booth.
+Use these **3 realistic 10–15 second Hindi verbal contract scripts** when testing **Screen 2 (`ContractRecorder`)** on **`https://kavachkosh.vercel.app`** (or mirror **`https://kavachkosh.antideploy.app`**) with a live microphone at the exhibition booth.
 
-> **Booth Tip:** Speak clearly 15–20 cm from the phone mic. If the exhibition hall is noisy or the device mic is blocked, tap **"डेमो ऑडियो चलाएं (प्रदर्शनी) / Use sample demo audio (exhibition)"** — it synthesizes a real WAV blob and runs the full SHA-256 + Gemini/Offline extraction pipeline honestly.
+> **Booth Tip:** With **`Live AI · Cloud Synced`** active in the header, speak clearly 15–20 cm from the phone mic — Gemini Flash (`gemini-3.5-flash-lite` / `gemini-3.1-flash-lite`) transcribes and extracts your spoken terms live, seals the SHA-256 proof with the `soundFx.js` chime, and syncs audio + metadata to Supabase Mumbai (`ap-south-1`). If the hall is too noisy or offline, open **Settings (gear icon) → "Run offline sample contract audio"** (or use the inline offline button when disconnected) to synthesize a real WAV blob and run the full pipeline cleanly.
 
 ---
 
@@ -64,7 +64,8 @@ Use these **3 realistic 10–15 second Hindi verbal contract scripts** when test
 ---
 
 ## Quick Demo Wage-Theft Follow-Up (For Screen 3: `WageLedger`)
-1. Open **हिसाब / Ledger** tab right after recording Script 1 (`₹700/day`).
+1. Tap **Start daily wage log** right after sealing Script 1 (`₹700/day`).
 2. Tap **`₹200 कम / ₹200 less`** (`₹500`) and confirm with your **4-digit PIN**.
-3. The red **मजदूरी चोरी अलर्ट / Wage Theft Alert** (`₹200 short`) triggers immediately.
-4. Tap **एक टैप में दावा करें / File claim in 1 tap** → **ClaimRouter** pre-fills the dispute and exports the bilingual PDF dossier stamped with the contract's SHA-256 hash.
+3. The crimson **मजदूरी चोरी अलर्ट / Wage Theft Alert** (`₹200 short`) triggers immediately with its gentle warning chime.
+4. Tap **एक टैप में दावा करें / File claim in 1 tap** → **ClaimRouter** drafts the bilingual complaint and exports the PDF dossier stamped with the contract's SHA-256 hash.
+5. Between judge demos, open **Settings (gear icon) → "Delete My Data / मेरा डेटा हटाएँ"** to wipe both local IndexedDB and Supabase cloud records cleanly.
