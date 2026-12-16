@@ -60,8 +60,8 @@ export default function SplashScreen({ lang = 'hi-IN', onDone }) {
         <h1 className="kk-display text-[30px] font-bold leading-none tracking-tight text-white">
           कवचकोष · KavachKosh
         </h1>
-        <p className="mt-2 text-[12px] font-semibold uppercase tracking-[0.18em] text-amber-200/90">
-          {L(lang, 'श्रमिक अधिकार व मजदूरी सुरक्षा', 'Worker Rights & Wage Shield')}
+        <p className="mt-2 text-[12px] font-semibold uppercase tracking-[0.16em] text-amber-200/95">
+          {L(lang, 'श्रमिक अधिकार एवं कल्याण', 'Worker Rights & Welfare')}
         </p>
       </div>
     </div>

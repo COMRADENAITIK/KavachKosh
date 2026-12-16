@@ -1,23 +1,23 @@
-import { FileText, Gift, Mic, Wallet } from 'lucide-react';
+import { BookOpen, FileCheck2, Landmark, Mic } from 'lucide-react';
 import { L } from './lib/i18n';
 import { playTap } from '../services/soundFx';
 
 export const TABS = [
   { id: 'record', icon: Mic, hi: 'रिकॉर्ड', en: 'Record' },
-  { id: 'ledger', icon: Wallet, hi: 'हिसाब', en: 'Ledger' },
-  { id: 'claims', icon: FileText, hi: 'दावा', en: 'Claims' },
-  { id: 'subsidies', icon: Gift, hi: 'योजना', en: 'Schemes' },
+  { id: 'ledger', icon: BookOpen, hi: 'हिसाब', en: 'Ledger' },
+  { id: 'claims', icon: FileCheck2, hi: 'दावा', en: 'Claims' },
+  { id: 'subsidies', icon: Landmark, hi: 'योजना', en: 'Schemes' },
 ];
 
 /**
- * Four tabs, four thumbs. Each target is 64px tall so it survives a cracked
- * screen, a plastic exhibition kiosk cover, and sunlight.
+ * Pure-white 4-tab DPI bottom bar with 3px Civic Blue active top indicator
+ * and 48px+ touch targets on every tab.
  */
 export default function BottomNav({ tab, onChange, lang = 'hi-IN', alertCount = 0 }) {
   return (
     <nav
       aria-label={L(lang, 'मुख्य मेन्यू', 'Main navigation')}
-      className="kk-safe-bottom sticky bottom-0 z-30 border-t border-line bg-white/95 px-2 pt-1.5 backdrop-blur"
+      className="kk-bottom-nav kk-safe-bottom sticky bottom-0 z-30 border-t border-line bg-white px-2"
     >
       <ul className="flex items-stretch justify-between gap-1">
         {TABS.map((item) => {
@@ -32,23 +32,30 @@ export default function BottomNav({ tab, onChange, lang = 'hi-IN', alertCount = 
                   onChange(item.id);
                 }}
                 aria-current={active ? 'page' : undefined}
-                className="kk-tap flex w-full min-h-[62px] flex-col items-center justify-center gap-1 rounded-2xl px-1 py-1"
+                className={`kk-tap relative flex min-h-14 w-full flex-col items-center justify-center gap-1 rounded-b-lg px-1 py-1.5 ${
+                  active ? 'text-civic' : 'text-ink-soft hover:text-ink'
+                }`}
               >
-                <span
-                  className={`relative flex h-8 w-14 items-center justify-center rounded-full transition-colors ${
-                    active ? 'bg-saffron-tint text-saffron-deep ring-1 ring-saffron/20' : 'text-ink-soft'
-                  }`}
-                >
-                  <Icon size={20} strokeWidth={active ? 2.5 : 2.1} />
+                {active ? (
+                  <span
+                    aria-hidden="true"
+                    className="absolute inset-x-3 top-0 h-[3px] rounded-b bg-civic"
+                  />
+                ) : null}
+
+                <span className="relative flex h-6 w-10 items-center justify-center">
+                  <Icon size={20} strokeWidth={active ? 2.4 : 2} />
                   {item.id === 'claims' && alertCount > 0 ? (
-                    <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-alert px-1 text-[10px] font-black text-white shadow-sm">
-                      {alertCount > 9 ? '9+' : alertCount}
-                    </span>
+                    <span
+                      aria-label={L(lang, `${alertCount} लंबित अलर्ट`, `${alertCount} alert`)}
+                      className="absolute right-0.5 top-0 flex h-2.5 w-2.5 rounded-full bg-alert ring-2 ring-white"
+                    />
                   ) : null}
                 </span>
+
                 <span
-                  className={`text-[11px] font-bold leading-none ${
-                    active ? 'text-saffron-deep' : 'text-ink-soft'
+                  className={`text-[11.5px] leading-none ${
+                    active ? 'font-bold text-civic' : 'font-medium text-ink-soft'
                   }`}
                 >
                   {L(lang, item.hi, item.en)}

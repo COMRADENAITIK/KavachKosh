@@ -1,52 +1,70 @@
 @import "tailwindcss";
 
 @theme {
-  --color-ink: #1e3a5f;
-  --color-ink-deep: #16293f;
-  --color-ink-soft: #43474e;
-  --color-saffron: #d97706;
-  --color-saffron-deep: #b45309;
-  --color-saffron-tint: #fff3e0;
-  --color-proof: #059669;
-  --color-proof-deep: #00422c;
-  --color-proof-tint: #e7f6f0;
-  --color-alert: #c62828;
-  --color-alert-tint: #fdecec;
-  --color-canvas: #f7f9fb;
-  --color-line: #e2e8f0;
+  --color-civic: #0B4A8B;
+  --color-civic-deep: #0A2E5C;
+  --color-civic-soft: #EBF3FB;
+  --color-ink: #1A1A1A;
+  --color-ink-deep: #0A2E5C;
+  --color-ink-soft: #4A5568;
+  --color-saffron: #D96B00;
+  --color-saffron-deep: #B45309;
+  --color-saffron-tint: #FFF4E5;
+  --color-proof: #138808;
+  --color-proof-deep: #0E6605;
+  --color-proof-tint: #ECFDF3;
+  --color-alert: #C62828;
+  --color-alert-tint: #FEF2F2;
+  --color-canvas: #F4F6F9;
+  --color-surface: #FFFFFF;
+  --color-line: #D8E0EB;
 
-  --font-display: "Outfit", "Noto Sans Devanagari", "Nirmala UI", system-ui, sans-serif;
+  --font-display: "Noto Sans", "Noto Sans Devanagari", "Nirmala UI", system-ui, sans-serif;
   --font-sans: "Noto Sans", "Noto Sans Devanagari", "Segoe UI", "Nirmala UI", system-ui,
     -apple-system, "Helvetica Neue", sans-serif;
 
-  --radius-card: 1.25rem;
-  --shadow-card: 0 4px 16px -2px rgba(30, 58, 95, 0.06),
-    0 1px 2px rgba(30, 58, 95, 0.04);
-  --shadow-phone: 0 24px 70px -30px rgba(22, 41, 63, 0.52);
-  --shadow-lift: 0 6px 20px -4px rgba(217, 119, 6, 0.28);
+  --radius-card: 0.75rem;
+  --shadow-card: 0 1px 3px rgba(10, 46, 92, 0.06);
+  --shadow-phone: 0 4px 18px -4px rgba(10, 46, 92, 0.14);
+  --shadow-lift: 0 2px 6px rgba(10, 46, 92, 0.16);
+}
+
+:root {
+  --kk-civic-blue: #0B4A8B;
+  --kk-navy-deep: #0A2E5C;
+  --kk-saffron: #D96B00;
+  --kk-saffron-soft: #FFF4E5;
+  --kk-india-green: #138808;
+  --kk-green-soft: #ECFDF3;
+  --kk-alert-red: #C62828;
+  --kk-red-soft: #FEF2F2;
+  --kk-canvas: #F4F6F9;
+  --kk-surface: #FFFFFF;
+  --kk-ink: #1A1A1A;
+  --kk-ink-muted: #4A5568;
+  --kk-border: #D8E0EB;
 }
 
 @layer base {
   html {
     -webkit-tap-highlight-color: transparent;
     scroll-behavior: smooth;
+    font-size: 100%;
   }
 
   body {
     margin: 0;
-    background-color: #e7edf4;
-    background-image: radial-gradient(
-        1100px 520px at 50% -12%,
-        #f6f9fc 0%,
-        #e7edf4 46%,
-        #dce5ef 100%
-      ),
-      linear-gradient(90deg, rgba(30, 58, 95, 0.05) 1px, transparent 1px);
-    background-size: auto, 26px 26px;
+    background-color: #E2E8F0;
     color: var(--color-ink);
     font-family: var(--font-sans);
+    line-height: 1.5;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+  }
+
+  html:lang(hi) body,
+  html[lang^="hi"] :is(p, span, div, button, label, h1, h2, h3, li, input, textarea) {
+    line-height: 1.7;
   }
 
   h1,
@@ -77,6 +95,106 @@
     outline: 3px solid var(--color-saffron);
     outline-offset: 2px;
   }
+}
+
+/* ---------- GIGW 3.0 High Contrast Mode ---------- */
+
+html.kk-hc body,
+html.kk-hc .kk-phone-frame,
+html.kk-hc .bg-canvas {
+  background-color: #000000 !important;
+  color: #FFFFFF !important;
+}
+
+html.kk-hc .kk-utility-bar {
+  background-color: #000000 !important;
+  color: #FFD700 !important;
+  border-bottom: 2px solid #FFD700 !important;
+}
+
+html.kk-hc .kk-surface,
+html.kk-hc header.kk-app-header,
+html.kk-hc nav.kk-bottom-nav,
+html.kk-hc .bg-white,
+html.kk-hc .bg-alert-tint,
+html.kk-hc .bg-proof-tint,
+html.kk-hc .bg-saffron-tint,
+html.kk-hc .bg-civic-soft {
+  background-color: #111111 !important;
+  color: #FFFFFF !important;
+  border-color: #FFD700 !important;
+}
+
+html.kk-hc .kk-surface {
+  border-width: 2px !important;
+  box-shadow: none !important;
+}
+
+html.kk-hc :is(h1, h2, h3, p, span, div, label, li, pre, strong) {
+  color: #FFFFFF;
+}
+
+html.kk-hc .text-ink-soft,
+html.kk-hc .text-civic-deep,
+html.kk-hc .text-civic,
+html.kk-hc .text-ink,
+html.kk-hc .text-proof,
+html.kk-hc .text-alert,
+html.kk-hc .text-saffron-deep,
+html.kk-hc .text-saffron {
+  color: #FFFFFF !important;
+}
+
+html.kk-hc :is(input, textarea) {
+  background-color: #000000 !important;
+  color: #FFFFFF !important;
+  border-color: #FFD700 !important;
+}
+
+html.kk-hc .kk-field-box {
+  background-color: #000000 !important;
+  border: 2px solid #FFD700 !important;
+}
+
+html.kk-hc :is(button, a) {
+  background-color: #000000 !important;
+  color: #FFD700 !important;
+  border: 2px solid #FFD700 !important;
+}
+
+html.kk-hc :is(button, a) :is(span, svg) {
+  color: #FFD700 !important;
+}
+
+html.kk-hc nav.kk-bottom-nav button:not([aria-current="page"]),
+html.kk-hc .kk-utility-bar button:not([aria-pressed="true"]) {
+  border-color: transparent !important;
+}
+
+html.kk-hc button[data-kk-cta="primary"],
+html.kk-hc button[data-kk-cta="saffron"],
+html.kk-hc a[data-kk-cta="primary"],
+html.kk-hc [aria-pressed="true"],
+html.kk-hc [aria-selected="true"],
+html.kk-hc [aria-current="page"] {
+  background-color: #FFD700 !important;
+  color: #000000 !important;
+  border-color: #FFD700 !important;
+}
+
+html.kk-hc button[data-kk-cta="primary"] :is(span, svg),
+html.kk-hc button[data-kk-cta="saffron"] :is(span, svg),
+html.kk-hc a[data-kk-cta="primary"] :is(span, svg),
+html.kk-hc [aria-pressed="true"] :is(span, svg),
+html.kk-hc [aria-selected="true"] :is(span, svg),
+html.kk-hc [aria-current="page"] :is(span, svg) {
+  color: #000000 !important;
+}
+
+html.kk-hc .kk-pill {
+  background-color: #000000 !important;
+  color: #FFD700 !important;
+  border: 1px solid #FFD700 !important;
 }
 
 /* ---------- Motion ---------- */
@@ -147,9 +265,9 @@
 .kk-ring::after {
   content: "";
   position: absolute;
-  inset: -14px;
+  inset: -12px;
   border-radius: 9999px;
-  border: 3px solid rgba(220, 38, 38, 0.55);
+  border: 3px solid rgba(217, 107, 0, 0.55);
   animation: kk-ring 2.4s cubic-bezier(0.22, 1, 0.36, 1) infinite;
   pointer-events: none;
 }
@@ -174,9 +292,9 @@
 .kk-skeleton {
   background-image: linear-gradient(
     90deg,
-    rgba(226, 232, 240, 0.65) 25%,
-    rgba(248, 250, 252, 0.95) 50%,
-    rgba(226, 232, 240, 0.65) 75%
+    rgba(216, 224, 235, 0.65) 25%,
+    rgba(244, 246, 249, 0.95) 50%,
+    rgba(216, 224, 235, 0.65) 75%
   );
   background-size: 200% 100%;
   animation: kk-shimmer 1.4s linear infinite;
@@ -189,7 +307,8 @@
 /* ---------- Utility ---------- */
 
 .kk-tap {
-  transition: transform 0.14s ease, box-shadow 0.18s ease, background-color 0.18s ease;
+  transition: transform 0.14s ease, box-shadow 0.18s ease, background-color 0.18s ease,
+    border-color 0.18s ease;
 }
 
 .kk-tap:active {
@@ -206,7 +325,7 @@
 }
 
 .kk-safe-bottom {
-  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 0.5rem);
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 0.35rem);
 }
 
 .kk-phone-frame {
@@ -218,14 +337,11 @@
   letter-spacing: 0.02em;
 }
 
-.kk-hairline {
-  background-image: linear-gradient(
-    90deg,
-    transparent,
-    rgba(30, 58, 95, 0.14) 12%,
-    rgba(30, 58, 95, 0.14) 88%,
-    transparent
-  );
+.kk-tricolor {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  height: 3px;
+  width: 100%;
 }
 
 @keyframes kk-tab-enter {
@@ -259,13 +375,13 @@
 }
 
 .kk-img-outline {
-  outline: 1px solid rgba(30, 58, 95, 0.08);
+  outline: 1px solid rgba(11, 74, 139, 0.12);
   outline-offset: -1px;
 }
 
 @keyframes kk-splash-logo {
   0% {
-    transform: scale(0.82);
+    transform: scale(0.84);
     opacity: 0;
   }
   65% {

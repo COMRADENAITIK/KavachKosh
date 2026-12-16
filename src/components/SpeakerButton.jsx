@@ -5,27 +5,28 @@ import { L } from './lib/i18n';
 
 const SIZES = {
   sm: 'h-11 w-11',
-  md: 'h-12 w-12',
-  lg: 'h-14 w-14',
+  md: 'h-11 w-11',
+  lg: 'h-12 w-12',
 };
 
-const ICON_SIZES = { sm: 18, md: 22, lg: 26 };
+const ICON_SIZES = { sm: 19, md: 20, lg: 22 };
 
 const TONES = {
-  soft: 'bg-saffron-tint text-saffron-deep ring-1 ring-saffron/25',
-  solid: 'bg-saffron text-white shadow-lift',
-  light: 'bg-white/15 text-white ring-1 ring-white/30',
+  solid: 'bg-saffron text-white shadow-card hover:bg-saffron-deep',
+  soft: 'bg-saffron-tint text-saffron-deep border border-saffron/30',
+  civic: 'bg-civic text-white shadow-card hover:bg-civic-deep',
+  light: 'bg-white text-alert border border-alert/25',
 };
 
 /**
- * The one control every KavachKosh card carries: read this card out loud.
- * Pressing it while it is already talking stops it.
+ * Voice-first speaker button carried by every screen header card & scheme row.
+ * Tapping while speaking stops playback immediately.
  */
 export default function SpeakerButton({
   text,
   lang = 'hi-IN',
   size = 'md',
-  tone = 'soft',
+  tone = 'solid',
   className = '',
   label,
 }) {
@@ -54,12 +55,15 @@ export default function SpeakerButton({
       onClick={toggle}
       aria-label={aria}
       title={aria}
-      className={`kk-tap inline-flex shrink-0 items-center justify-center rounded-full ${SIZES[size]} ${TONES[tone]} ${className}`}
+      data-kk-cta={tone === 'solid' || tone === 'civic' ? 'saffron' : undefined}
+      className={`kk-tap inline-flex shrink-0 items-center justify-center rounded-full ${
+        SIZES[size] || SIZES.md
+      } ${TONES[tone] || TONES.solid} ${className}`}
     >
       {playing ? (
-        <Square size={ICON_SIZES[size]} strokeWidth={2.4} fill="currentColor" />
+        <Square size={ICON_SIZES[size] || 20} strokeWidth={2.4} fill="currentColor" />
       ) : (
-        <Volume2 size={ICON_SIZES[size]} strokeWidth={2.3} />
+        <Volume2 size={ICON_SIZES[size] || 20} strokeWidth={2.3} />
       )}
     </button>
   );

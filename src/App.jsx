@@ -22,6 +22,13 @@ import {
   registerWorkerCloud,
   syncOfflineData,
 } from './services/supabaseClient';
+import {
+  applyA11yPrefs,
+  getFontScale,
+  isHighContrast,
+  setFontScale as persistFontScale,
+  setHighContrast as persistHighContrast,
+} from './services/a11yPrefs';
 
 const LANG_KEY = 'kavachkosh.lang';
 const WORKER_KEY = 'kavachkosh.worker';
@@ -50,13 +57,14 @@ function sanitizeWorkerProfile(profile) {
 }
 
 /**
- * KavachKosh shell: a phone-width column that survives both a 6" exhibition
- * handset and a 15" laptop, holding the language, splash, live AI/cloud sync,
- * and contract state every screen shares.
+ * KavachKosh DPI Public-App shell: holds language, GIGW accessibility state,
+ * splash, live AI/cloud sync, and offline-first worker records.
  */
 export default function App() {
   const [showSplash, setShowSplash] = useState(true);
   const [lang, setLang] = useState(() => readStored(LANG_KEY) || 'hi-IN');
+  const [fontScale, setFontScaleState] = useState(() => getFontScale());
+  const [highContrast, setHighContrastState] = useState(() => isHighContrast());
   const [worker, setWorker] = useState(() => {
     const raw = readStored(WORKER_KEY);
     if (!raw) return null;
@@ -75,6 +83,18 @@ export default function App() {
   const [sampleTrigger, setSampleTrigger] = useState(0);
 
   const cloudConfigured = isSupabaseConfigured();
+
+  useEffect(() => {
+    applyA11yPrefs({ fontScale, highContrast, lang });
+  }, [fontScale, highContrast, lang]);
+
+  const handleFontScale = useCallback((nextScale) => {
+    setFontScaleState(persistFontScale(nextScale));
+  }, []);
+
+  const handleToggleContrast = useCallback(() => {
+    setHighContrastState((prev) => persistHighContrast(!prev));
+  }, []);
 
   const runCloudSync = useCallback(async () => {
     if (!isSupabaseConfigured()) {
@@ -320,9 +340,17 @@ export default function App() {
 
   if (!worker) {
     return (
-      <div className="mx-auto min-h-screen w-full max-w-md overflow-x-clip bg-canvas kk-phone-frame">
+      <div className="mx-auto flex min-h-screen w-full max-w-md flex-col overflow-x-clip bg-canvas kk-phone-frame">
         {showSplash ? <SplashScreen lang={lang} onDone={() => setShowSplash(false)} /> : null}
-        <OnboardingAuth lang={lang} setLang={changeLang} onAuthed={handleAuthed} />
+        <OnboardingAuth
+          lang={lang}
+          setLang={changeLang}
+          fontScale={fontScale}
+          onFontScale={handleFontScale}
+          highContrast={highContrast}
+          onToggleContrast={handleToggleContrast}
+          onAuthed={handleAuthed}
+        />
       </div>
     );
   }
@@ -332,7 +360,12 @@ export default function App() {
       {showSplash ? <SplashScreen lang={lang} onDone={() => setShowSplash(false)} /> : null}
       <Header
         lang={lang}
+        onSelectLang={changeLang}
         onToggleLang={toggleLang}
+        fontScale={fontScale}
+        onFontScale={handleFontScale}
+        highContrast={highContrast}
+        onToggleContrast={handleToggleContrast}
         aiMode={aiMode}
         cloudSynced={cloudSynced}
         cloudConfigured={cloudConfigured}

@@ -2,13 +2,17 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
+  BookOpen,
   Check,
   Fingerprint,
+  Landmark,
   Lock,
+  Mic,
   ShieldCheck,
   Smartphone,
   Volume2,
 } from 'lucide-react';
+import Header from '../../components/Header';
 import PinPad from '../../components/PinPad';
 import { Button, Card, Pill } from '../../components/ui';
 import { useVoice } from '../../hooks/useVoice';
@@ -17,16 +21,25 @@ import { hasPublicAsset } from '../../components/lib/mediaAssets';
 import { generatePinSalt, hashPin } from '../../services/cryptoProof';
 import { sanitizePhone } from '../../services/sanitize';
 import { playProofSealed, playTap } from '../../services/soundFx';
+import { FONT_SCALES } from '../../services/a11yPrefs';
 
 const DEMO_OTP = '1234';
 const DEMO_PHONE = '9876543210';
 
 /**
- * Onboarding: language first (because a worker must hear the app before
- * trusting it), then phone + 4-digit PIN + demo OTP 1234, with an optional
- * fingerprint shortcut that always falls back to the PIN.
+ * Onboarding Page 1 + Auth Steps:
+ * Official citizen portal top shell, non-cropped 3-worker hero card, high-contrast
+ * Hindi/English cards, anchored Civic Blue Continue CTA, and phone/PIN/OTP security.
  */
-export default function OnboardingAuth({ lang, setLang, onAuthed }) {
+export default function OnboardingAuth({
+  lang,
+  setLang,
+  fontScale = FONT_SCALES.md,
+  onFontScale,
+  highContrast = false,
+  onToggleContrast,
+  onAuthed,
+}) {
   const { speak } = useVoice();
   const [screen, setScreen] = useState('lang');
   const [phone, setPhone] = useState('');
@@ -34,7 +47,6 @@ export default function OnboardingAuth({ lang, setLang, onAuthed }) {
   const [otp, setOtp] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
-  const [logoErr, setLogoErr] = useState(false);
   const [workersErr, setWorkersErr] = useState(() => !hasPublicAsset('onboarding-workers.png'));
   const spokenOnce = useRef('');
 
@@ -62,17 +74,16 @@ export default function OnboardingAuth({ lang, setLang, onAuthed }) {
     }
   }, [screen, lang, say]);
 
-  const chooseLanguage = (next) => {
+  const selectLanguage = (next) => {
     playTap();
     setLang(next);
     spokenOnce.current = '';
     speak(
       next === 'hi-IN'
-        ? 'हिन्दी चुनी गई। आगे बढ़ने के लिए नीचे वाले बटन को दबाएं।'
-        : 'English selected. Tap the button below to continue.',
+        ? 'हिन्दी चुनी गई। आगे बढ़ने के लिए नीचे नीला बटन दबाएं।'
+        : 'English selected. Tap Continue below to proceed.',
       next
     );
-    setScreen('phone');
   };
 
   const submitPhone = () => {
@@ -179,102 +190,154 @@ export default function OnboardingAuth({ lang, setLang, onAuthed }) {
 
   if (screen === 'lang') {
     return (
-      <div className="flex min-h-screen flex-col bg-canvas px-4 pb-5 pt-6">
-        <div className="flex flex-col items-center text-center">
-          <div className="relative">
-            <span className="flex h-16 w-16 items-center justify-center overflow-hidden rounded-2xl bg-white p-1 text-ink shadow-card ring-1 ring-ink/15">
-              {!logoErr ? (
+      <div className="flex min-h-screen flex-col bg-canvas">
+        <Header
+          variant="onboarding"
+          lang={lang}
+          onSelectLang={setLang}
+          onToggleLang={() => setLang(lang === 'hi-IN' ? 'en-IN' : 'hi-IN')}
+          fontScale={fontScale}
+          onFontScale={onFontScale}
+          highContrast={highContrast}
+          onToggleContrast={onToggleContrast}
+        />
+
+        <div className="flex flex-1 flex-col justify-between gap-3 px-4 pb-4 pt-3">
+          {/* Civic Hero Card */}
+          <Card className="p-3.5">
+            {!workersErr ? (
+              <div className="overflow-hidden rounded-xl bg-[#FDF6EE] ring-1 ring-[#EFE2D2]">
                 <img
-                  src="/assets/kavachkosh-logo.png"
-                  alt={L(lang, 'कवचकोष सुरक्षा ढाल', 'KavachKosh shield')}
-                  onError={() => setLogoErr(true)}
-                  className="h-full w-full object-contain"
+                  src="/assets/onboarding-workers.png"
+                  alt={L(lang, 'सुरक्षित भारतीय श्रमिक', 'Protected Indian workers')}
+                  onError={() => setWorkersErr(true)}
+                  className="block aspect-[16/9] w-full object-contain object-center"
                 />
-              ) : (
-                <ShieldCheck size={30} strokeWidth={2.4} />
-              )}
-            </span>
-            <span
-              aria-hidden="true"
-              className="absolute -right-1 -top-1 h-4 w-4 rounded-full border-2 border-canvas bg-proof"
-            />
+              </div>
+            ) : null}
+
+            <div className="mt-3 text-center">
+              <h1 className="text-[18px] font-extrabold leading-snug text-civic-deep">
+                आपकी आवाज़, आपका अधिकार
+              </h1>
+              <p className="text-[13.5px] font-medium text-ink-soft">Your Voice, Your Rights</p>
+            </div>
+
+            <div className="mt-2.5 flex flex-wrap items-center justify-center gap-1.5">
+              <span className="kk-pill inline-flex items-center gap-1 rounded-full border border-saffron/20 bg-saffron-tint px-2.5 py-1 text-[11px] font-semibold text-saffron-deep">
+                <Mic size={12} strokeWidth={2.3} />
+                Voice Proof
+              </span>
+              <span className="kk-pill inline-flex items-center gap-1 rounded-full border border-[#F59E0B]/30 bg-[#FEF3C7] px-2.5 py-1 text-[11px] font-semibold text-[#92400E]">
+                <BookOpen size={12} strokeWidth={2.3} />
+                Wage Log
+              </span>
+              <span className="kk-pill inline-flex items-center gap-1 rounded-full border border-civic/20 bg-civic-soft px-2.5 py-1 text-[11px] font-semibold text-civic">
+                <Landmark size={12} strokeWidth={2.3} />
+                Govt Schemes
+              </span>
+            </div>
+          </Card>
+
+          {/* Language Selection */}
+          <div>
+            <h2 className="text-[14.5px] font-bold text-ink">
+              अपनी भाषा चुनें / Choose your language
+            </h2>
+
+            <div className="mt-2 flex flex-col gap-2">
+              {[
+                {
+                  code: 'hi-IN',
+                  title: 'हिन्दी (Hindi)',
+                  sub: 'बोलकर मार्गदर्शन · Voice Guided',
+                  speakerTone: 'saffron',
+                },
+                {
+                  code: 'en-IN',
+                  title: 'English (अंग्रेज़ी)',
+                  sub: 'Voice & simple text guide',
+                  speakerTone: 'civic',
+                },
+              ].map((option) => {
+                const active = lang === option.code;
+                const isSaffronSpeaker = option.speakerTone === 'saffron';
+                return (
+                  <button
+                    key={option.code}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => selectLanguage(option.code)}
+                    className={`kk-tap kk-surface flex min-h-14 w-full items-center gap-3 rounded-card bg-white px-3.5 py-2.5 text-left ${
+                      active
+                        ? 'border-2 border-saffron bg-saffron-tint/40 shadow-card'
+                        : 'border border-line hover:bg-white/80'
+                    }`}
+                  >
+                    <span
+                      className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-white ${
+                        isSaffronSpeaker ? 'bg-saffron' : 'bg-civic'
+                      }`}
+                    >
+                      <Volume2 size={20} strokeWidth={2.3} />
+                    </span>
+
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[15px] font-bold leading-snug text-ink">
+                        {option.title}
+                      </span>
+                      <span
+                        className={`block truncate text-[12px] font-medium ${
+                          active ? 'text-saffron-deep' : 'text-ink-soft'
+                        }`}
+                      >
+                        {option.sub}
+                      </span>
+                    </span>
+
+                    {active ? (
+                      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-proof text-white">
+                        <Check size={15} strokeWidth={3} />
+                      </span>
+                    ) : (
+                      <ArrowRight size={18} className="shrink-0 text-ink-soft" />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
           </div>
-          <h1 className="kk-display mt-3 text-[30px] font-bold leading-none tracking-tight text-ink">
-            कवचकोष
-          </h1>
-          <p className="mt-1.5 text-[11px] font-bold uppercase tracking-[0.2em] text-ink-soft">
-            KAVACHKOSH · WAGE SHIELD
-          </p>
-          <p className="mt-2.5 max-w-[20rem] text-[14.5px] font-semibold leading-snug text-ink">
-            अपनी भाषा चुनें / Choose your language
-          </p>
-        </div>
 
-        {!workersErr ? (
-          <div className="mt-3.5 overflow-hidden rounded-2xl bg-white shadow-card ring-1 ring-line/70">
-            <img
-              src="/assets/onboarding-workers.png"
-              alt={L(lang, 'सुरक्षित भारतीय श्रमिक', 'Protected Indian workers')}
-              onError={() => setWorkersErr(true)}
-              className="kk-img-outline aspect-[16/9] max-h-36 w-full object-cover"
-            />
-          </div>
-        ) : null}
+          {/* Anchored Bottom Action + Trust Footer */}
+          <div className="pt-0.5">
+            <Button
+              tone="civic"
+              size="md"
+              iconRight={ArrowRight}
+              onClick={() => {
+                playTap();
+                setScreen('phone');
+              }}
+            >
+              आगे बढ़ें · Continue
+            </Button>
 
-        <div className="mt-4 flex flex-1 flex-col gap-2.5">
-          {[
-            { code: 'hi-IN', big: 'हिन्दी', small: 'Hindi', greeting: 'नमस्ते! मैं कवचकोष हूँ। मैं आपकी मजदूरी का हिसाब रखूँगा।' },
-            { code: 'en-IN', big: 'English', small: 'अंग्रेज़ी', greeting: 'Hello! I am KavachKosh. I will keep a record of your daily wages.' },
-          ].map((option) => {
-            const active = lang === option.code;
-            return (
-              <button
-                key={option.code}
-                type="button"
-                onClick={() => chooseLanguage(option.code)}
-                className={`kk-tap relative flex min-h-[96px] w-full items-center gap-4 rounded-card bg-white p-4 text-left ${
-                  active
-                    ? 'border-2 border-saffron shadow-[0_6px_20px_-4px_rgba(217,119,6,0.18)]'
-                    : 'border border-line shadow-card hover:bg-canvas'
-                }`}
-              >
-                <span
-                  className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-full ${
-                    active ? 'bg-saffron text-white' : 'bg-[#ffdcc3] text-[#904d00]'
-                  }`}
-                >
-                  <Volume2 size={24} strokeWidth={2.4} />
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="kk-display block text-[22px] font-bold leading-tight text-ink">
-                    {option.big}
-                  </span>
-                  <span className="mt-0.5 block text-[11.5px] font-semibold uppercase tracking-wider text-ink-soft">
-                    {option.small}
-                  </span>
-                </span>
-                {active ? (
-                  <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#85f8c4] text-[#005137]">
-                    <Check size={17} strokeWidth={3} />
-                  </span>
-                ) : (
-                  <ArrowRight size={20} className="text-ink-soft" />
-                )}
-              </button>
-            );
-          })}
-        </div>
-
-        <div className="mt-4 flex justify-center">
-          <div className="inline-flex items-center gap-2 rounded-full bg-[#eceef0] px-4 py-2 text-center text-[11.5px] font-semibold leading-snug text-ink-soft">
-            <Volume2 size={14} className="shrink-0 text-ink" />
-            <span>
-              {L(
-                lang,
-                'सुनने के लिए दबाएं · 100% मुफ़्त · ऑफ़लाइन चलेगा',
-                'Tap a card to hear · 100% Free · Works Offline'
-              )}
-            </span>
+            <div className="mt-2.5 flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 text-[11.5px] font-medium text-ink-soft">
+              <span className="inline-flex items-center gap-1">
+                <Check size={13} strokeWidth={2.8} className="text-proof" />
+                100% Free
+              </span>
+              <span aria-hidden="true">·</span>
+              <span className="inline-flex items-center gap-1">
+                <Check size={13} strokeWidth={2.8} className="text-proof" />
+                Works Offline
+              </span>
+              <span aria-hidden="true">·</span>
+              <span className="inline-flex items-center gap-1">
+                <Check size={13} strokeWidth={2.8} className="text-proof" />
+                Voice Guided
+              </span>
+            </div>
           </div>
         </div>
       </div>
@@ -284,148 +347,169 @@ export default function OnboardingAuth({ lang, setLang, onAuthed }) {
   const stepIndex = screen === 'phone' ? 1 : screen === 'pin' ? 2 : 3;
 
   return (
-    <div key={screen} className="kk-tab-enter flex min-h-screen flex-col bg-canvas px-4 pb-6 pt-5">
-      <div className="flex items-center justify-between">
-        <button
-          type="button"
-          onClick={() => {
-            setNotice('');
-            if (screen === 'phone') setScreen('lang');
-            if (screen === 'pin') setScreen('phone');
-            if (screen === 'otp') setScreen('pin');
-          }}
-          className="kk-tap flex h-11 w-11 items-center justify-center rounded-full bg-white text-ink ring-1 ring-line"
-          aria-label={L(lang, 'पीछे', 'Back')}
-        >
-          <ArrowLeft size={20} strokeWidth={2.5} />
-        </button>
-        <div className="flex items-center gap-1.5">
-          {[1, 2, 3].map((step) => (
-            <span
-              key={step}
-              className={`h-1.5 rounded-full transition-[width,background-color] duration-200 ${
-                step === stepIndex ? 'w-7 bg-saffron' : step < stepIndex ? 'w-4 bg-proof' : 'w-4 bg-ink/15'
-              }`}
-            />
-          ))}
-        </div>
-        <Pill tone="emerald">
-          <ShieldCheck size={11} strokeWidth={3} />
-          {L(lang, 'सुरक्षित', 'Secure')}
-        </Pill>
-      </div>
+    <div key={screen} className="kk-tab-enter flex min-h-screen flex-col bg-canvas">
+      <Header
+        variant="onboarding"
+        lang={lang}
+        onSelectLang={setLang}
+        onToggleLang={() => setLang(lang === 'hi-IN' ? 'en-IN' : 'hi-IN')}
+        fontScale={fontScale}
+        onFontScale={onFontScale}
+        highContrast={highContrast}
+        onToggleContrast={onToggleContrast}
+      />
 
-      <h1 className="mt-6 text-[26px] font-black leading-tight tracking-tight text-ink">
-        {screen === 'phone'
-          ? L(lang, 'मोबाइल नंबर', 'Mobile number')
-          : screen === 'pin'
-            ? L(lang, '4 अंकों का पिन', '4 digit PIN')
-            : L(lang, 'ओटीपी जाँच', 'OTP check')}
-      </h1>
-      <p className="mt-1 text-sm font-semibold text-ink-soft">
-        {screen === 'phone'
-          ? L(lang, 'इसी नंबर पर आपका हिसाब सुरक्षित रहेगा।', 'Your wage record stays linked to this number.')
-          : screen === 'pin'
-            ? L(lang, 'हर भुगतान पिन से पक्का होगा।', 'Every payment is confirmed with this PIN.')
-            : L(lang, 'डेमो ओटीपी 1234 है।', 'The demo OTP is 1234.')}
-      </p>
+      <div className="flex flex-1 flex-col px-4 pb-5 pt-4">
+        <div className="flex items-center justify-between">
+          <button
+            type="button"
+            onClick={() => {
+              setNotice('');
+              if (screen === 'phone') setScreen('lang');
+              if (screen === 'pin') setScreen('phone');
+              if (screen === 'otp') setScreen('pin');
+            }}
+            className="kk-tap kk-surface flex h-11 w-11 items-center justify-center rounded-full border border-line bg-white text-ink"
+            aria-label={L(lang, 'पीछे', 'Back')}
+          >
+            <ArrowLeft size={20} strokeWidth={2.4} />
+          </button>
 
-      <div className="mt-5">
-        {screen === 'phone' ? (
-          <Card>
-            <label htmlFor="kk-phone" className="text-[11px] font-bold uppercase tracking-wide text-ink-soft">
-              {L(lang, 'मोबाइल नंबर', 'Mobile number')}
-            </label>
-            <div className="mt-2 flex items-center gap-2 rounded-2xl bg-canvas px-3 ring-1 ring-line focus-within:ring-2 focus-within:ring-saffron">
-              <span className="text-base font-extrabold text-ink-soft">+91</span>
-              <input
-                id="kk-phone"
-                inputMode="numeric"
-                autoComplete="tel"
-                placeholder="98765 43210"
-                value={phone}
-                maxLength={10}
-                onChange={(event) => {
-                  setPhone(sanitizePhone(event.target.value));
-                  setNotice('');
-                }}
-                className="h-16 w-full bg-transparent text-2xl font-black tracking-[0.06em] text-ink outline-none placeholder:font-bold placeholder:text-ink/25"
+          <div className="flex items-center gap-1.5">
+            {[1, 2, 3].map((step) => (
+              <span
+                key={step}
+                className={`h-1.5 rounded-full transition-[width,background-color] duration-200 ${
+                  step === stepIndex ? 'w-7 bg-civic' : step < stepIndex ? 'w-4 bg-proof' : 'w-4 bg-line'
+                }`}
               />
-              <Smartphone size={20} className="text-ink-soft" />
-            </div>
-            <button
-              type="button"
-              onClick={() => setPhone(DEMO_PHONE)}
-              className="kk-tap mt-1 inline-flex min-h-11 items-center px-1 text-[12px] font-bold text-saffron-deep underline decoration-dotted"
-            >
-              {L(lang, 'डेमो नंबर भरें (9876543210)', 'Fill demo number (9876543210)')}
-            </button>
-          </Card>
-        ) : null}
+            ))}
+          </div>
 
-        {screen === 'pin' ? (
-          <Card>
-            <div className="mb-3 flex items-center gap-2 text-ink-soft">
-              <Lock size={16} strokeWidth={2.6} />
-              <span className="text-xs font-bold uppercase tracking-wide">
-                {L(lang, 'पिन डालें', 'Enter PIN')}
-              </span>
-            </div>
-            <PinPad value={pin} onChange={(next) => { setPin(next); setNotice(''); }} lang={lang} />
-          </Card>
-        ) : null}
+          <Pill tone="emerald">
+            <ShieldCheck size={12} strokeWidth={2.8} />
+            {L(lang, 'सुरक्षित', 'Secure')}
+          </Pill>
+        </div>
 
-        {screen === 'otp' ? (
-          <Card>
-            <div className="mb-3 flex items-center justify-between">
-              <span className="text-xs font-bold uppercase tracking-wide text-ink-soft">
-                {L(lang, '2-चरण जाँच', '2-step check')}
-              </span>
-              <Pill tone="saffron">OTP 1234</Pill>
-            </div>
-            <PinPad value={otp} onChange={(next) => { setOtp(next); setNotice(''); }} lang={lang} />
-          </Card>
-        ) : null}
-      </div>
-
-      {notice ? (
-        <p className="mt-3 rounded-xl bg-alert-tint px-3 py-2 text-[13px] font-bold text-alert">
-          {notice}
+        <h1 className="mt-5 text-[22px] font-bold leading-tight text-civic-deep">
+          {screen === 'phone'
+            ? L(lang, 'मोबाइल नंबर', 'Mobile Number')
+            : screen === 'pin'
+              ? L(lang, '4 अंकों का पिन', '4-Digit PIN')
+              : L(lang, 'ओटीपी जाँच', 'OTP Verification')}
+        </h1>
+        <p className="mt-1 text-[13.5px] font-medium text-ink-soft">
+          {screen === 'phone'
+            ? L(lang, 'इसी नंबर पर आपका हिसाब सुरक्षित रहेगा।', 'Your wage record stays linked to this number.')
+            : screen === 'pin'
+              ? L(lang, 'हर भुगतान पिन से पक्का होगा।', 'Every payment is confirmed with this PIN.')
+              : L(lang, 'डेमो ओटीपी 1234 है।', 'The demo OTP is 1234.')}
         </p>
-      ) : null}
 
-      <div className="mt-auto pt-5">
-        <Button
-          tone="saffron"
-          size="lg"
-          iconRight={ArrowRight}
-          onClick={
-            screen === 'phone' ? submitPhone : screen === 'pin' ? submitPin : submitOtp
-          }
-          disabled={busy || (screen === 'phone' && phone.length !== 10) || (screen === 'pin' && pin.length !== 4) || (screen === 'otp' && otp.length !== 4)}
-        >
-          {screen === 'otp'
-            ? L(lang, 'खाता खोलें', 'Unlock account')
-            : L(lang, 'आगे बढ़ें', 'Continue')}
-        </Button>
+        <div className="mt-4">
+          {screen === 'phone' ? (
+            <Card>
+              <label htmlFor="kk-phone" className="text-[12px] font-bold uppercase tracking-wide text-ink-soft">
+                {L(lang, 'मोबाइल नंबर', 'Mobile Number')}
+              </label>
+              <div className="kk-field-box mt-2 flex items-center gap-2 rounded-xl border border-line bg-white px-3 focus-within:border-civic focus-within:ring-2 focus-within:ring-civic/20">
+                <span className="text-base font-bold text-ink-soft">+91</span>
+                <input
+                  id="kk-phone"
+                  inputMode="numeric"
+                  autoComplete="tel"
+                  placeholder="98765 43210"
+                  value={phone}
+                  maxLength={10}
+                  onChange={(event) => {
+                    setPhone(sanitizePhone(event.target.value));
+                    setNotice('');
+                  }}
+                  className="h-14 w-full bg-transparent text-[22px] font-bold tracking-[0.06em] text-ink outline-none placeholder:font-semibold placeholder:text-ink/25"
+                />
+                <Smartphone size={20} className="text-ink-soft" />
+              </div>
+              <button
+                type="button"
+                onClick={() => setPhone(DEMO_PHONE)}
+                className="kk-tap mt-1.5 inline-flex min-h-11 items-center px-1 text-[12.5px] font-bold text-civic underline decoration-dotted"
+              >
+                {L(lang, 'डेमो नंबर भरें (9876543210)', 'Fill demo number (9876543210)')}
+              </button>
+            </Card>
+          ) : null}
 
-        <button
-          type="button"
-          onClick={tryFingerprint}
-          disabled={busy}
-          className="kk-tap mt-2.5 flex min-h-14 w-full items-center justify-center gap-2 rounded-2xl bg-white text-[15px] font-bold text-ink ring-1 ring-line disabled:opacity-50"
-        >
-          <Fingerprint size={22} strokeWidth={2.4} className="text-ink-soft" />
-          {L(lang, 'फिंगरप्रिंट से खोलें', 'Unlock with fingerprint')}
-        </button>
+          {screen === 'pin' ? (
+            <Card>
+              <div className="mb-3 flex items-center gap-2 text-ink-soft">
+                <Lock size={16} strokeWidth={2.5} className="text-civic" />
+                <span className="text-xs font-bold uppercase tracking-wide">
+                  {L(lang, 'पिन डालें', 'Enter PIN')}
+                </span>
+              </div>
+              <PinPad value={pin} onChange={(next) => { setPin(next); setNotice(''); }} lang={lang} />
+            </Card>
+          ) : null}
 
-        <p className="mt-3 text-center text-[11px] font-semibold leading-snug text-ink-soft">
-          {L(
-            lang,
-            'फिंगरप्रिंट न चले तो पिन हमेशा काम करेगा।',
-            'If the fingerprint does not work, the PIN always will.'
-          )}
-        </p>
+          {screen === 'otp' ? (
+            <Card>
+              <div className="mb-3 flex items-center justify-between">
+                <span className="text-xs font-bold uppercase tracking-wide text-ink-soft">
+                  {L(lang, '2-चरण जाँच', '2-Step Check')}
+                </span>
+                <Pill tone="saffron">OTP 1234</Pill>
+              </div>
+              <PinPad value={otp} onChange={(next) => { setOtp(next); setNotice(''); }} lang={lang} />
+            </Card>
+          ) : null}
+        </div>
+
+        {notice ? (
+          <p className="mt-3 rounded-xl border border-alert/25 bg-alert-tint px-3 py-2 text-[13px] font-bold text-alert">
+            {notice}
+          </p>
+        ) : null}
+
+        <div className="mt-auto pt-4">
+          <Button
+            tone="civic"
+            size="md"
+            iconRight={ArrowRight}
+            onClick={
+              screen === 'phone' ? submitPhone : screen === 'pin' ? submitPin : submitOtp
+            }
+            disabled={
+              busy ||
+              (screen === 'phone' && phone.length !== 10) ||
+              (screen === 'pin' && pin.length !== 4) ||
+              (screen === 'otp' && otp.length !== 4)
+            }
+          >
+            {screen === 'otp'
+              ? L(lang, 'खाता खोलें', 'Unlock Account')
+              : L(lang, 'आगे बढ़ें', 'Continue')}
+          </Button>
+
+          <button
+            type="button"
+            data-kk-outline="true"
+            onClick={tryFingerprint}
+            disabled={busy}
+            className="kk-tap kk-surface mt-2.5 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-line bg-white text-[14.5px] font-bold text-ink disabled:opacity-50"
+          >
+            <Fingerprint size={20} strokeWidth={2.3} className="text-civic" />
+            {L(lang, 'फिंगरप्रिंट से खोलें', 'Unlock with Fingerprint')}
+          </button>
+
+          <p className="mt-2.5 text-center text-[11.5px] font-medium leading-snug text-ink-soft">
+            {L(
+              lang,
+              'फिंगरप्रिंट न चले तो पिन हमेशा काम करेगा।',
+              'If fingerprint is unavailable, your PIN always works.'
+            )}
+          </p>
+        </div>
       </div>
     </div>
   );

@@ -1,30 +1,23 @@
 import { useCallback, useMemo, useState } from 'react';
 import {
   ArrowRight,
-  BadgeCheck,
-  Briefcase,
+  Check,
   ExternalLink,
-  Gift,
-  HandCoins,
-  MapPin,
-  Sparkles,
-  TrendingUp,
-  UserRound,
-  Volume2,
+  Search,
 } from 'lucide-react';
 import SpeakerButton from '../../components/SpeakerButton';
-import { Button, Card, Pill, SectionHeading, SkeletonCard, StatTile } from '../../components/ui';
+import { Button, Card, SkeletonCard } from '../../components/ui';
 import { useVoice } from '../../hooks/useVoice';
-import { inr, isHindi, L } from '../../components/lib/i18n';
+import { isHindi, L } from '../../components/lib/i18n';
 import schemes from '../../data/schemes.json';
 import { matchWelfareSchemes } from '../../ai/geminiService';
 import { sanitizeWageAmount } from '../../services/sanitize';
 import { playProofSealed, playTap } from '../../services/soundFx';
 
 const OCCUPATIONS = [
-  { value: 'construction', hi: 'मज़दूर', en: 'Construction' },
+  { value: 'construction', hi: 'निर्माण', en: 'Construction' },
   { value: 'domestic', hi: 'घरेलू काम', en: 'Domestic' },
-  { value: 'gig', hi: 'गिग/डिलीवरी', en: 'Gig' },
+  { value: 'gig', hi: 'गिग', en: 'Gig' },
   { value: 'vendor', hi: 'ठेला', en: 'Vendor' },
   { value: 'agriculture', hi: 'खेती', en: 'Farm' },
   { value: 'driver', hi: 'ड्राइवर', en: 'Driver' },
@@ -36,10 +29,10 @@ function offlineMatch(profile) {
   return schemes
     .map((scheme) => {
       const eligibility = scheme.eligibility || {};
-      let score = 52;
+      let score = 56;
       if (age >= (eligibility.age_min ?? 0) && age <= (eligibility.age_max ?? 120)) score += 20;
       else score -= 35;
-      if (eligibility.max_monthly_income_inr && income <= eligibility.max_monthly_income_inr) score += 14;
+      if (eligibility.max_monthly_income_inr && income <= eligibility.max_monthly_income_inr) score += 12;
       if ((eligibility.occupations || []).includes(profile.occupation)) score += 16;
       if (scheme.id === 'onorc' && profile.migrant) score += 12;
       if (scheme.id === 'mgnrega' && !profile.rural) score -= 20;
@@ -62,31 +55,42 @@ function offlineMatch(profile) {
 }
 
 /**
- * Welfare matcher: a five-tap profile in, a ranked list of Indian schemes out,
- * each one playable out loud so reading is never the entry ticket.
+ * Page 5: Government Welfare Schemes Matcher.
+ * Clean occupation chips, labeled Age & Income inputs, Migrant/Rural pills,
+ * saffron Find My Schemes CTA, and 4px India Green matched schemes card.
  */
-export default function SubsidyMatcher({ lang, contract, worker, onAiMode }) {
+export default function SubsidyMatcher({ lang, contract, onAiMode }) {
   const { speak } = useVoice();
   const defaultIncome = useMemo(() => {
     const wage = Number(contract?.daily_wage_inr || 0);
-    return wage > 0 ? Math.min(25000, wage * 24) : 12000;
+    return wage > 0 ? Math.min(25000, wage * 24) : 16800;
   }, [contract]);
 
-  const [profile, setProfile] = useState({
-    occupation: 'construction',
-    age: 32,
-    monthly_income_inr: defaultIncome,
-    rural: false,
-    migrant: true,
-    state: 'Uttar Pradesh',
-  });
-  const [results, setResults] = useState(null);
+  const initialProfile = useMemo(
+    () => ({
+      occupation: 'construction',
+      age: 32,
+      monthly_income_inr: defaultIncome,
+      rural: false,
+      migrant: true,
+      state: 'Uttar Pradesh',
+    }),
+    [defaultIncome]
+  );
+
+  const [profile, setProfile] = useState(initialProfile);
+  const [results, setResults] = useState(() => ({
+    list: offlineMatch(initialProfile),
+    mode: 'offline',
+  }));
+  const [showAll, setShowAll] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
   const setField = (key, value) => setProfile((prev) => ({ ...prev, [key]: value }));
 
   const findSchemes = useCallback(async () => {
+    playTap();
     setLoading(true);
     setError('');
     const normalizedProfile = {
@@ -126,132 +130,130 @@ export default function SubsidyMatcher({ lang, contract, worker, onAiMode }) {
     }
   }, [profile, lang, onAiMode]);
 
-  const summaryText = results
-    ? isHindi(lang)
-      ? results.summaryHi || `आपके लिए ${results.list.length} योजनाएं मिली हैं।`
-      : results.summaryEn || `Found ${results.list.length} schemes for you.`
-    : '';
+  const visibleSchemes = useMemo(() => {
+    if (!results?.list?.length) return [];
+    return showAll ? results.list : results.list.slice(0, 2);
+  }, [results, showAll]);
 
   return (
-    <div className="space-y-3.5 px-4 pb-4 pt-4">
-      <Card className="flex items-start gap-3">
+    <div className="space-y-3 px-4 pb-5 pt-3.5">
+      <Card className="flex items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
-          <h1 className="text-[22px] font-black leading-tight tracking-tight text-ink">
-            {L(lang, 'सरकारी योजनाएं', 'Welfare schemes')}
+          <h1 className="text-[19px] font-bold leading-snug text-civic-deep">
+            {L(lang, 'सरकारी कल्याण योजनाएं', 'Government Welfare Schemes')}
           </h1>
-          <p className="mt-1 text-[13px] font-semibold leading-snug text-ink-soft">
+          <p className="mt-0.5 text-[13px] font-medium leading-snug text-ink-soft">
             {L(
               lang,
-              'जिस पर आपका हक़ है, वो पैसा और बीमा यहाँ मिलेगा।',
-              'The money and insurance you are entitled to, matched to you.'
+              'अपने काम के अनुसार मुफ़्त सरकारी लाभ खोजें',
+              'Match your work profile to free public benefits'
             )}
           </p>
         </div>
         <SpeakerButton
           lang={lang}
+          tone="solid"
           text={L(
             lang,
-            'अपना काम चुनें और योजनाएं खोजें दबाएं। हर योजना को सुन भी सकते हैं।',
-            'Pick your work and tap find schemes. Every scheme can be played out loud.'
+            'अपना काम चुनें और मेरी योजनाएं खोजें दबाएं। हर योजना को सुन भी सकते हैं।',
+            'Select your work type and tap Find My Schemes. Every scheme has voice guidance.'
           )}
         />
       </Card>
 
+      {/* Profile Selector Card */}
       <Card>
-        <SectionHeading
-          lang={lang}
-          hi="आप क्या काम करते हैं?"
-          en="What work do you do?"
-          icon={Briefcase}
-          action={
-            <Pill tone="neutral">{L(lang, 'चरण 1 / 2', 'Step 1 of 2')}</Pill>
-          }
-        />
-        <div className="mt-2.5 flex flex-wrap gap-1.5">
+        <h2 className="text-[15.5px] font-bold text-civic-deep">
+          {L(lang, 'अपना काम चुनें', 'Select Your Work')}
+        </h2>
+
+        <div className="mt-2.5 flex flex-wrap gap-2">
           {OCCUPATIONS.map((option) => {
             const active = profile.occupation === option.value;
             return (
               <button
                 key={option.value}
                 type="button"
+                aria-pressed={active}
                 onClick={() => setField('occupation', option.value)}
-                className={`kk-tap min-h-12 rounded-full px-3.5 text-[12.5px] font-extrabold ${
+                className={`kk-tap inline-flex min-h-11 items-center gap-1.5 rounded-full px-3.5 text-[13px] font-semibold ${
                   active
-                    ? 'bg-ink text-white shadow-card'
-                    : 'bg-canvas text-ink-soft ring-1 ring-line'
+                    ? 'bg-civic text-white shadow-card'
+                    : 'border border-line bg-white text-ink hover:bg-canvas'
                 }`}
               >
+                {active ? <Check size={14} strokeWidth={2.8} /> : null}
                 {L(lang, option.hi, option.en)}
               </button>
             );
           })}
         </div>
 
-        <div className="mt-3 grid grid-cols-2 gap-2">
-          <label className="rounded-2xl bg-canvas p-3 ring-1 ring-line">
-            <span className="flex items-center gap-1 text-[10px] font-black uppercase tracking-wide text-ink-soft">
-              <UserRound size={11} strokeWidth={3} />
+        <div className="mt-3 grid grid-cols-2 gap-3">
+          <div>
+            <label htmlFor="kk-age-input" className="block text-[12.5px] font-semibold text-ink-soft">
               {L(lang, 'उम्र', 'Age')}
-            </span>
-            <div className="mt-0.5 flex items-baseline gap-1">
+            </label>
+            <div className="kk-field-box mt-1 flex h-12 items-center rounded-xl border border-line bg-white px-3 focus-within:border-civic">
               <input
+                id="kk-age-input"
                 inputMode="numeric"
                 value={profile.age}
                 onChange={(event) =>
                   setField('age', event.target.value.replace(/\D/g, '').slice(0, 3) || '')
                 }
-                className="kk-display w-full bg-transparent text-2xl font-bold tabular-nums text-ink outline-none"
+                className="kk-display w-full bg-transparent text-[16px] font-bold tabular-nums text-ink outline-none"
               />
-              <span className="text-[11px] font-semibold text-ink-soft">{L(lang, 'वर्ष', 'yrs')}</span>
             </div>
-          </label>
-          <label className="rounded-2xl bg-canvas p-3 ring-1 ring-line">
-            <span className="flex items-center gap-1 text-[10px] font-black uppercase tracking-wide text-ink-soft">
-              <HandCoins size={11} strokeWidth={3} />
-              {L(lang, 'महीने की आय', 'Monthly income')}
-            </span>
-            <div className="mt-0.5 flex items-baseline gap-0.5">
-              <span className="kk-display text-lg font-bold text-ink">₹</span>
+          </div>
+
+          <div>
+            <label htmlFor="kk-income-input" className="block text-[12.5px] font-semibold text-ink-soft">
+              {L(lang, 'मासिक आय', 'Monthly Income')}
+            </label>
+            <div className="kk-field-box mt-1 flex h-12 items-center gap-1 rounded-xl border border-line bg-white px-3 focus-within:border-civic">
+              <span className="font-bold text-ink">₹</span>
               <input
+                id="kk-income-input"
                 inputMode="numeric"
                 value={profile.monthly_income_inr}
                 onChange={(event) =>
                   setField('monthly_income_inr', event.target.value.replace(/\D/g, '').slice(0, 6) || '')
                 }
-                className="kk-display w-full bg-transparent text-2xl font-bold tabular-nums text-ink outline-none"
+                className="kk-display w-full bg-transparent text-[16px] font-bold tabular-nums text-ink outline-none"
               />
             </div>
-          </label>
+          </div>
         </div>
 
-        <div className="mt-2.5 flex gap-2">
+        <div className="mt-3 flex flex-wrap gap-2">
           {[
-            { key: 'migrant', hi: 'प्रवासी', en: 'Migrant', icon: MapPin },
-            { key: 'rural', hi: 'गाँव', en: 'Rural', icon: MapPin },
+            { key: 'migrant', hi: 'प्रवासी', en: 'Migrant' },
+            { key: 'rural', hi: 'गाँव', en: 'Rural' },
           ].map((flag) => {
             const active = Boolean(profile[flag.key]);
             return (
               <button
                 key={flag.key}
                 type="button"
-                onClick={() => setField(flag.key, !active)}
                 aria-pressed={active}
-                className={`kk-tap flex min-h-12 flex-1 items-center justify-center gap-1.5 rounded-full text-[12.5px] font-extrabold ${
+                onClick={() => setField(flag.key, !active)}
+                className={`kk-tap inline-flex min-h-11 items-center gap-1.5 rounded-full px-4 text-[13px] font-bold ${
                   active
-                    ? 'bg-[#85f8c4] text-[#005137] ring-1 ring-proof/30'
-                    : 'bg-white text-ink-soft ring-1 ring-line'
+                    ? 'bg-proof text-white shadow-card'
+                    : 'border border-line bg-white text-ink-soft hover:bg-canvas'
                 }`}
               >
-                {active ? <BadgeCheck size={15} strokeWidth={2.8} /> : <flag.icon size={15} strokeWidth={2.4} />}
+                {active ? <Check size={14} strokeWidth={2.8} /> : null}
                 {L(lang, flag.hi, flag.en)}
               </button>
             );
           })}
         </div>
 
-        <div className="mt-3">
-          <Button tone="saffron" icon={Sparkles} onClick={findSchemes} loading={loading} disabled={loading}>
-            {L(lang, 'मेरी योजनाएं खोजें', 'Find my schemes')}
+        <div className="mt-3.5">
+          <Button tone="saffron" icon={Search} onClick={findSchemes} loading={loading} disabled={loading}>
+            {L(lang, 'मेरी योजनाएं खोजें', 'Find My Schemes')}
           </Button>
         </div>
       </Card>
@@ -266,68 +268,27 @@ export default function SubsidyMatcher({ lang, contract, worker, onAiMode }) {
       ) : null}
 
       {error ? (
-        <p className="rounded-2xl bg-alert-tint px-3.5 py-3 text-[13px] font-bold text-alert">{error}</p>
+        <p className="rounded-xl border border-alert/25 bg-alert-tint px-3.5 py-3 text-[13px] font-bold text-alert">
+          {error}
+        </p>
       ) : null}
 
-      {results ? (
-        <>
-          <Card className="kk-fade bg-ink text-white">
-            <div className="flex items-start gap-3">
-              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-white/12">
-                <Gift size={22} strokeWidth={2.4} className="text-saffron" />
-              </span>
-              <div className="min-w-0 flex-1">
-                <div className="text-[10px] font-black uppercase tracking-[0.16em] text-white/60">
-                  {L(lang, 'आपके लिए', 'Matched for you')}
-                </div>
-                <div className="mt-0.5 text-[26px] font-black leading-none tabular-nums">
-                  {results.list.length}{' '}
-                  <span className="text-[13px] font-bold text-white/70">
-                    {L(lang, 'योजनाएं', 'schemes')}
-                  </span>
-                </div>
-              </div>
-              <SpeakerButton lang={lang} text={summaryText} tone="light" />
-            </div>
-            <div className="mt-3 flex gap-2">
-              <div className="min-w-0 flex-1 rounded-xl bg-white/10 px-3 py-2">
-                <div className="text-[10px] font-bold uppercase text-white/70">
-                  {L(lang, 'सबसे ज़रूरी', 'Top pick')}
-                </div>
-                <div className="mt-0.5 truncate text-[12px] font-extrabold">
-                  {L(lang, results.list[0]?.name_hi, results.list[0]?.name_en)}
-                </div>
-              </div>
-              <div className="min-w-0 flex-1 rounded-xl bg-white/10 px-3 py-2">
-                <div className="text-[10px] font-bold uppercase text-white/70">
-                  {L(lang, 'मिलने की संभावना', 'Best match')}
-                </div>
-                <div className="mt-0.5 text-[12px] font-extrabold text-saffron">
-                  {results.list[0]?.eligibility_score ?? 0}%
-                </div>
-              </div>
-            </div>
-          </Card>
-
-          <div className="grid grid-cols-2 gap-2">
-            <StatTile
-              label={L(lang, 'बीमा कवर तक', 'Insurance up to')}
-              value={inr(500000)}
-              sub="Ayushman / PMSBY"
-              tone="emerald"
-              icon={TrendingUp}
-            />
-            <StatTile
-              label={L(lang, 'पेंशन', 'Pension')}
-              value={inr(3000)}
-              sub={L(lang, 'प्रति माह', 'per month')}
-              tone="saffron"
-              icon={HandCoins}
-            />
+      {/* 4px India Green Left-Bordered Eligible Schemes Card */}
+      {results?.list?.length ? (
+        <Card className="kk-fade border border-line border-l-4 border-l-proof p-4">
+          <div className="flex items-center gap-2 text-[15.5px] font-extrabold text-proof">
+            <Check size={18} strokeWidth={2.8} className="shrink-0" />
+            <span>
+              {L(
+                lang,
+                `${results.list.length} पात्र योजनाएं मिलीं`,
+                `${results.list.length} Eligible Schemes Found`
+              )}
+            </span>
           </div>
 
-          <div className="space-y-2.5">
-            {results.list.map((item) => {
+          <div className="mt-3 divide-y divide-line">
+            {visibleSchemes.map((item) => {
               const title = isHindi(lang) ? item.name_hi : item.name_en;
               const benefit = isHindi(lang)
                 ? item.benefit_summary_hi || item.spoken_explanation_hi
@@ -335,84 +296,90 @@ export default function SubsidyMatcher({ lang, contract, worker, onAiMode }) {
               const audio = isHindi(lang)
                 ? item.spoken_explanation_hi || item.benefit_summary_hi
                 : item.spoken_explanation_en || item.benefit_summary_en;
-              const score = Math.max(0, Math.min(100, Number(item.eligibility_score) || 0));
 
               return (
-                <Card key={item.scheme_id || item.id} className="space-y-2.5">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <h3 className="text-[14px] font-extrabold leading-tight text-ink">{title}</h3>
-                      <p className="mt-0.5 text-[10px] font-bold uppercase tracking-wide text-ink-soft">
-                        {(item.category || '').replace(/_/g, ' ')}
-                      </p>
+                <div key={item.scheme_id || item.id} className="py-3 first:pt-0 last:pb-0">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0 flex-1">
+                      <h3 className="text-[14.5px] font-bold leading-snug text-civic-deep">{title}</h3>
+                      <p className="mt-0.5 text-[12.5px] font-medium leading-snug text-ink-soft">{benefit}</p>
                     </div>
-                    <Pill tone={score >= 70 ? 'emerald' : score >= 50 ? 'saffron' : 'neutral'}>
-                      {score}%
-                    </Pill>
+
+                    <div className="flex shrink-0 items-center gap-2">
+                      <span className="kk-pill rounded-full border border-proof/25 bg-proof-tint px-2.5 py-1 text-[11.5px] font-bold text-proof">
+                        {L(lang, 'पात्र', 'Eligible')}
+                      </span>
+                      <SpeakerButton
+                        lang={lang}
+                        size="sm"
+                        tone="solid"
+                        text={audio}
+                        label={L(lang, `${title} सुनें`, `Listen to ${title}`)}
+                      />
+                    </div>
                   </div>
 
-                  <div className="h-1.5 overflow-hidden rounded-full bg-ink/10">
-                    <div
-                      className={`h-full rounded-full ${score >= 70 ? 'bg-proof' : score >= 50 ? 'bg-saffron' : 'bg-ink/30'}`}
-                      style={{ width: `${score}%` }}
-                    />
-                  </div>
-
-                  <p className="text-[12.5px] font-semibold leading-snug text-ink-soft">{benefit}</p>
-
-                  {(item.documents_needed || []).length > 0 ? (
-                    <div className="flex flex-wrap gap-1">
-                      {(item.documents_needed || []).slice(0, 4).map((doc) => (
-                        <span
-                          key={doc}
-                          className="rounded-lg bg-canvas px-2 py-1 text-[10px] font-bold text-ink-soft ring-1 ring-line"
+                  {showAll ? (
+                    <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                      {(item.documents_needed || []).length > 0 ? (
+                        <div className="flex flex-wrap gap-1">
+                          {(item.documents_needed || []).slice(0, 3).map((doc) => (
+                            <span
+                              key={doc}
+                              className="rounded-md border border-line bg-canvas px-2 py-0.5 text-[10.5px] font-semibold text-ink-soft"
+                            >
+                              {doc}
+                            </span>
+                          ))}
+                        </div>
+                      ) : null}
+                      {item.official_portal ? (
+                        <a
+                          href={item.official_portal}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 text-[12px] font-bold text-civic underline"
                         >
-                          {doc}
-                        </span>
-                      ))}
+                          {L(lang, 'आधिकारिक पोर्टल', 'Official Portal')}
+                          <ExternalLink size={12} />
+                        </a>
+                      ) : null}
                     </div>
                   ) : null}
-
-                  <div className="flex gap-2">
-                    <button
-                      type="button"
-                      onClick={() => speak(audio, lang)}
-                      className="kk-tap inline-flex min-h-12 flex-1 items-center justify-center gap-2 rounded-2xl bg-saffron px-3 text-[13px] font-extrabold text-white shadow-lift"
-                    >
-                      <Volume2 size={17} strokeWidth={2.6} />
-                      {L(lang, 'ऑडियो गाइड सुनें', 'Play audio guide')}
-                    </button>
-                    <a
-                      href={item.official_portal || '#'}
-                      target="_blank"
-                      rel="noreferrer"
-                      aria-label={L(lang, 'सरकारी पोर्टल खोलें', 'Open official portal')}
-                      className="kk-tap inline-flex min-h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-white text-ink-soft ring-1 ring-line"
-                    >
-                      <ExternalLink size={17} strokeWidth={2.5} />
-                    </a>
-                  </div>
-                </Card>
+                </div>
               );
             })}
           </div>
-        </>
-      ) : null}
 
-      {!results && !loading ? (
-        <div className="rounded-2xl bg-ink/5 px-4 py-3 text-[12px] font-semibold leading-relaxed text-ink-soft">
-          {L(
-            lang,
-            `${schemes.length} सरकारी योजनाएं तैयार हैं — ई-श्रम, आयुष्मान, मनरेगा, बीओसीडब्ल्यू, पीएम-एसवाईएम और बाकी।`,
-            `${schemes.length} government schemes are loaded — e-Shram, Ayushman, MGNREGA, BOCW, PM-SYM and more.`
-          )}
-        </div>
+          {results.list.length > 2 ? (
+            <button
+              type="button"
+              onClick={() => {
+                playTap();
+                setShowAll((prev) => !prev);
+                if (!showAll) {
+                  speak(
+                    L(
+                      lang,
+                      `सभी ${results.list.length} पात्र योजनाएं दिखा रहे हैं।`,
+                      `Showing all ${results.list.length} eligible schemes.`
+                    ),
+                    lang
+                  );
+                }
+              }}
+              className="mt-3 flex min-h-11 w-full items-center justify-center gap-1.5 rounded-xl border border-line bg-canvas/60 text-[13.5px] font-bold text-civic-deep hover:bg-canvas"
+            >
+              <span>
+                {showAll
+                  ? L(lang, 'केवल मुख्य योजनाएं दिखाएं', 'Show Top Schemes')
+                  : L(lang, `सभी ${results.list.length} योजनाएं देखें`, `View All ${results.list.length} Schemes`)}
+              </span>
+              <ArrowRight size={15} strokeWidth={2.4} />
+            </button>
+          ) : null}
+        </Card>
       ) : null}
-
-      <div className="flex items-center justify-center gap-1.5 pb-1 text-[11px] font-bold text-ink-soft">
-        <ArrowRight size={12} strokeWidth={3} />
-        {L(lang, 'हर योजना को सुनने के लिए स्पीकर दबाएं', 'Tap the speaker to hear any scheme')}
-      </div>
     </div>
   );
 }

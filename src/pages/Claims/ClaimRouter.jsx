@@ -1,34 +1,31 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
-  Building2,
   Camera,
   Check,
   Download,
   FileText,
-  Image as ImageIcon,
   Landmark,
   Mic,
   MicOff,
   RotateCcw,
-  ScanLine,
   Sparkles,
 } from 'lucide-react';
 import SpeakerButton from '../../components/SpeakerButton';
-import { Button, Card, Pill, SectionHeading, Segmented, SkeletonCard } from '../../components/ui';
+import { Button, Card, Segmented, SkeletonCard } from '../../components/ui';
 import { useVoice } from '../../hooks/useVoice';
 import { inr, L } from '../../components/lib/i18n';
 import { compressImage } from '../../components/lib/media';
-import { hasPublicAsset } from '../../components/lib/mediaAssets';
 import { scanDocumentAndDraftClaim } from '../../ai/geminiService';
 import { downloadClaimPdf } from '../../services/pdfClaim';
 import { saveClaimLocal } from '../../db/localStore';
 import { sanitizeText, sanitizeWageAmount, validateImageUpload } from '../../services/sanitize';
-import { playProofSealed } from '../../services/soundFx';
+import { playProofSealed, playTap } from '../../services/soundFx';
 
 /**
- * Claim router: photo of a wage slip + spoken grievance in, a routed, bilingual
- * claim letter out — addressed to the authority that can actually act on it.
+ * Page 4: File a Grievance Claim & Official PDF Generator.
+ * Preserves image capture/upload validation, voice dictation, Gemini claim drafting,
+ * bilingual preview tabs, and official jsPDF export.
  */
 export default function ClaimRouter({
   lang,
@@ -50,7 +47,6 @@ export default function ClaimRouter({
   const [langTab, setLangTab] = useState(lang === 'hi-IN' ? 'hi' : 'en');
   const [error, setError] = useState('');
   const [pdfState, setPdfState] = useState('idle');
-  const [sealErr, setSealErr] = useState(() => !hasPublicAsset('claim-seal.gif'));
 
   useEffect(() => {
     return () => {
@@ -68,7 +64,7 @@ export default function ClaimRouter({
     setGrievance(
       L(
         lang,
-        `मेरी ${pendingClaim.days || ''} दिन की मजदूरी ${inr(pendingClaim.amount)} रुपये अभी तक नहीं मिली। ठेकेदार भुगतान नहीं कर रहा।`,
+        `मेरी ${pendingClaim.days || ''} दिन की मजदूरी ${inr(pendingClaim.amount)} अभी तक नहीं मिली। ठेकेदार भुगतान नहीं कर रहा।`,
         `My wages of ${inr(pendingClaim.amount)} for ${dayTextEn} have not been paid. The contractor is refusing to pay.`
       )
     );
@@ -118,32 +114,40 @@ export default function ClaimRouter({
 
   const draftClaim = useCallback(async () => {
     const cleanGrievance = sanitizeText(grievance, { maxLength: 1200 });
-    if (!cleanGrievance && !imageFile) {
-      setError(
-        L(lang, 'फोटो खींचें या अपनी समस्या बोलें।', 'Take a photo or speak your problem.')
-      );
-      return;
+    const fallbackText =
+      cleanGrievance ||
+      (contract?.daily_wage_inr
+        ? L(
+            lang,
+            `ठेकेदार ${contract.employer_name} द्वारा बकाया मजदूरी का भुगतान नहीं किया गया।`,
+            `Unpaid wages owed by contractor ${contract.employer_name}.`
+          )
+        : '');
+
+    if (!fallbackText && !imageFile) {
+      setError(L(lang, 'फोटो अपलोड करें या अपनी समस्या बोलें।', 'Upload photo proof or describe what happened.'));
+      return null;
     }
     setProcessing(true);
     setError('');
     try {
       let result;
       try {
-        result = await scanDocumentAndDraftClaim(imageFile, cleanGrievance, lang);
+        result = await scanDocumentAndDraftClaim(imageFile, fallbackText, lang);
       } catch {
         result = {
           extracted_fields: {
             employer_name: contract?.employer_name || 'Ramesh Verma (Contractor)',
-            work_type: contract?.work_type || 'Construction Masonry',
+            work_type: contract?.work_type || 'Construction',
             daily_wage_inr: contract?.daily_wage_inr || 700,
-            days_unpaid: pendingClaim?.days || 6,
-            amount_disputed_inr: pendingClaim?.amount || 4200,
-            document_detected: 'Site attendance register (demo)',
+            days_unpaid: pendingClaim?.days || 1,
+            amount_disputed_inr: pendingClaim?.amount || contract?.daily_wage_inr || 200,
+            document_detected: imageFile ? 'Uploaded site receipt' : 'Worker grievance statement',
           },
           claim_letter_en:
-            'To, The Assistant Labour Commissioner. Subject: Non-payment of earned wages. I request recovery of my unpaid wages under the Payment of Wages Act.',
+            'To, The Assistant Labour Commissioner (ALC). Subject: Non-payment of earned wages. I request recovery of my unpaid wages under the Payment of Wages Act.',
           claim_letter_hi:
-            'सेवा में, सहायक श्रम आयुक्त। विषय: बकाया मजदूरी का भुगतान। मेरी मेहनत की मजदूरी दिलाने की कृपा करें।',
+            'सेवा में, सहायक श्रम आयुक्त (ALC)। विषय: बकाया मजदूरी का भुगतान। मेरी मेहनत की मजदूरी दिलाने की कृपा करें।',
           target_authority: 'Assistant Labour Commissioner (ALC)',
           _meta: { mode: 'demo' },
         };
@@ -154,10 +158,13 @@ export default function ClaimRouter({
         claim_type: 'wage_theft',
         worker_name: sanitizeText(worker?.name, { maxLength: 100, allowNewlines: false }),
         worker_phone: worker?.phone || '',
-        employer_name: sanitizeText(contract?.employer_name || result?.extracted_fields?.employer_name, { maxLength: 120, allowNewlines: false }),
+        employer_name: sanitizeText(contract?.employer_name || result?.extracted_fields?.employer_name, {
+          maxLength: 120,
+          allowNewlines: false,
+        }),
         work_type: sanitizeText(contract?.work_type, { maxLength: 100, allowNewlines: false }),
         location: sanitizeText(contract?.location, { maxLength: 120, allowNewlines: false }),
-        grievance_text: cleanGrievance,
+        grievance_text: fallbackText,
         amount_disputed_inr: sanitizeWageAmount(
           pendingClaim?.amount ?? result?.extracted_fields?.amount_disputed_inr ?? 0
         ),
@@ -178,104 +185,108 @@ export default function ClaimRouter({
       onClaim?.(savedRecord);
       onAiMode?.(result?._meta?.mode === 'live' ? 'live' : 'demo');
       onSyncRequest?.();
-
-      const spoken =
-        lang === 'hi-IN'
-          ? `दावा तैयार है। यह ${record.target_authority} को भेजा जाएगा। कुल ${record.amount_disputed_inr} रुपये का दावा।`
-          : `Claim ready. It will be sent to ${record.target_authority}. Total claim of ${record.amount_disputed_inr} rupees.`;
-      speak(spoken, lang);
+      return savedRecord;
     } catch {
       setError(L(lang, 'दावा नहीं बन पाया। दोबारा कोशिश करें।', 'Could not draft the claim. Please retry.'));
+      return null;
     } finally {
       setProcessing(false);
     }
-  }, [grievance, imageFile, lang, contract, worker, pendingClaim, onAiMode, onClaim, onSyncRequest, speak]);
+  }, [grievance, imageFile, lang, contract, worker, pendingClaim, onAiMode, onClaim, onSyncRequest]);
 
-  const savePdf = () => {
-    if (!claim) return;
+  const handleDownloadPdf = async () => {
+    playTap();
+    const targetClaim = claim || (await draftClaim());
+    if (!targetClaim) return;
     try {
       downloadClaimPdf(
         {
-          client_id: claim.client_id,
-          worker_name: claim.worker_name,
-          worker_phone: claim.worker_phone,
-          employer_name: claim.employer_name,
-          work_type: claim.work_type,
-          location: claim.location,
-          amount_disputed_inr: claim.amount_disputed_inr,
-          target_authority: claim.target_authority,
-          grievance_text: claim.grievance_text,
-          claim_letter_en: claim.claim_letter_en,
-          claim_letter_hi: claim.claim_letter_hi,
-          extracted_fields: claim.extracted_fields,
+          client_id: targetClaim.client_id,
+          worker_name: targetClaim.worker_name,
+          worker_phone: targetClaim.worker_phone,
+          employer_name: targetClaim.employer_name,
+          work_type: targetClaim.work_type,
+          location: targetClaim.location,
+          amount_disputed_inr: targetClaim.amount_disputed_inr,
+          target_authority: targetClaim.target_authority,
+          grievance_text: targetClaim.grievance_text,
+          claim_letter_en: targetClaim.claim_letter_en,
+          claim_letter_hi: targetClaim.claim_letter_hi,
+          extracted_fields: targetClaim.extracted_fields,
         },
-        claim.contract_proof_hash || ''
+        targetClaim.contract_proof_hash || ''
       );
       setPdfState('done');
       playProofSealed();
-      speak(L(lang, 'पीडीएफ डाउनलोड हो गई।', 'PDF downloaded.'), lang);
+      speak(L(lang, 'आधिकारिक दावा पीडीएफ डाउनलोड हो गई।', 'Official claim PDF downloaded.'), lang);
     } catch {
       setPdfState('error');
-      setError(
-        L(lang, 'पीडीएफ नहीं बनी। फिर कोशिश करें।', 'PDF could not be generated. Please retry.')
-      );
+      setError(L(lang, 'पीडीएफ नहीं बनी। फिर कोशिश करें।', 'PDF could not be generated. Please retry.'));
     }
   };
 
-  const authority = claim?.target_authority || L(lang, 'श्रम आयुक्त कार्यालय', 'Labour Commissioner');
+  const authority =
+    claim?.target_authority || L(lang, 'सहायक श्रम आयुक्त (ALC)', 'Assistant Labour Commissioner (ALC)');
   const letterHi = claim?.claim_letter_hi || '';
   const letterEn = claim?.claim_letter_en || '';
   const activeLetter = langTab === 'hi' ? letterHi : letterEn;
 
   return (
-    <div className="space-y-3.5 px-4 pb-4 pt-4">
-      <Card className="flex items-start gap-3">
+    <div className="space-y-2.5 px-4 pb-4 pt-3">
+      <Card className="flex items-start justify-between gap-3 p-3.5">
         <div className="min-w-0 flex-1">
-          <h1 className="text-[22px] font-black leading-tight tracking-tight text-ink">
-            {L(lang, 'दावा बनाएं', 'Build a claim')}
+          <h1 className="text-[18.5px] font-bold leading-snug text-civic-deep">
+            {L(lang, 'शिकायत दावा दर्ज करें', 'File a Grievance Claim')}
           </h1>
-          <p className="mt-1 text-[13px] font-semibold leading-snug text-ink-soft">
+          <p className="mt-0.5 text-[12.5px] font-medium leading-snug text-ink-soft">
             {L(
               lang,
-              'कागज़ की फोटो खींचें या बोलकर अपनी बात कहें।',
-              'Snap the paper, or just speak what happened.'
+              'फ़ोटो सबूत अपलोड करें या अपनी बात बोलें',
+              'Upload photo proof or speak what happened'
             )}
           </p>
         </div>
         <SpeakerButton
           lang={lang}
+          tone="solid"
           text={L(
             lang,
-            'कागज़ की फोटो खींचें या माइक दबाकर बोलें। फिर दावा तैयार करें।',
-            'Photograph the paper or hold the mic and speak. Then build the claim.'
+            'कागज़ की फोटो खींचें या अपनी बात बोलकर आधिकारिक दावा पीडीएफ डाउनलोड करें।',
+            'Upload photo proof or speak your grievance, then download your official claim PDF.'
           )}
         />
       </Card>
 
+      {/* 2-Column Evidence Tiles */}
       <div className="grid grid-cols-2 gap-2.5">
         <button
           type="button"
           onClick={() => cameraRef.current?.click()}
-          className="kk-tap flex min-h-[104px] flex-col items-center justify-center gap-2 rounded-card bg-white p-3 text-ink shadow-card ring-1 ring-line/80"
+          className="kk-tap kk-surface flex min-h-[92px] flex-col items-center justify-center gap-1 rounded-card border border-line bg-white p-2.5 text-center shadow-card hover:bg-canvas/50"
         >
-          <span className="flex h-11 w-11 items-center justify-center rounded-full bg-[#ffdcc3] text-[#904d00]">
-            <Camera size={22} strokeWidth={2.3} />
+          <span className="flex h-10 w-10 items-center justify-center rounded-full bg-civic-soft text-civic">
+            <Camera size={20} strokeWidth={2.2} />
           </span>
-          <span className="text-[12.5px] font-extrabold leading-tight">
-            {L(lang, 'फोटो खींचें', 'Take photo')}
+          <span className="text-[13.5px] font-bold leading-tight text-civic-deep">
+            {L(lang, 'फोटो खींचें', 'Take Photo')}
+          </span>
+          <span className="text-[11px] font-medium text-ink-soft">
+            {L(lang, 'रसीद या कागज़', 'Scan receipt or paper')}
           </span>
         </button>
+
         <button
           type="button"
           onClick={() => uploadRef.current?.click()}
-          className="kk-tap flex min-h-[104px] flex-col items-center justify-center gap-2 rounded-card bg-white p-3 text-ink shadow-card ring-1 ring-line/80"
+          className="kk-tap kk-surface flex min-h-[92px] flex-col items-center justify-center gap-1 rounded-card border border-line bg-white p-2.5 text-center shadow-card hover:bg-canvas/50"
         >
-          <span className="flex h-11 w-11 items-center justify-center rounded-full bg-[#d5e3ff] text-ink">
-            <ImageIcon size={22} strokeWidth={2.3} />
+          <span className="flex h-10 w-10 items-center justify-center rounded-full bg-civic-soft text-civic">
+            <FileText size={20} strokeWidth={2.2} />
           </span>
-          <span className="text-[12.5px] font-extrabold leading-tight">
-            {L(lang, 'गैलरी से चुनें', 'Choose file')}
+          <span className="text-[13.5px] font-bold leading-tight text-civic-deep">
+            {L(lang, 'फ़ाइल चुनें', 'Choose File')}
           </span>
+          <span className="text-[11px] font-medium text-ink-soft">JPG, PNG or WebP</span>
         </button>
       </div>
 
@@ -296,7 +307,7 @@ export default function ClaimRouter({
       />
 
       {preview ? (
-        <div className="relative overflow-hidden rounded-card ring-1 ring-line">
+        <div className="kk-surface relative overflow-hidden rounded-card border border-line">
           <img src={preview} alt={L(lang, 'दस्तावेज़', 'Document')} className="h-40 w-full object-cover" />
           <button
             type="button"
@@ -304,54 +315,49 @@ export default function ClaimRouter({
               setPreview('');
               setImageFile(null);
             }}
-            className="absolute right-2 top-2 flex h-9 w-9 items-center justify-center rounded-full bg-ink-deep/80 text-white backdrop-blur"
+            className="absolute right-2 top-2 flex h-10 w-10 items-center justify-center rounded-full bg-civic-deep/85 text-white"
             aria-label={L(lang, 'फोटो हटाएं', 'Remove photo')}
           >
-            <RotateCcw size={16} strokeWidth={2.6} />
+            <RotateCcw size={16} strokeWidth={2.5} />
           </button>
-          <span className="absolute bottom-2 left-2 rounded-full bg-proof px-2 py-1 text-[10px] font-black uppercase tracking-wide text-white">
+          <span className="absolute bottom-2 left-2 rounded-full bg-proof px-2.5 py-0.5 text-[11px] font-bold text-white">
             {L(lang, 'तैयार', 'Attached')}
           </span>
         </div>
       ) : null}
 
-      <Card>
-        <SectionHeading
-          lang={lang}
-          hi="अपनी बात बोलें"
-          en="Speak your grievance"
-          icon={Mic}
-          action={
-            <Pill tone={isListening ? 'crimson' : 'neutral'}>
-              {isListening ? L(lang, 'सुन रहे हैं', 'Listening') : L(lang, 'माइक', 'Mic')}
-            </Pill>
-          }
-        />
-        <div className="mt-2 rounded-2xl bg-canvas p-2 ring-1 ring-line focus-within:ring-2 focus-within:ring-saffron">
+      {/* Speak Your Grievance */}
+      <Card className="p-3.5">
+        <h2 className="text-[15px] font-bold leading-snug text-civic-deep">
+          {L(lang, 'अपनी समस्या बोलें', 'Speak Your Grievance')}
+        </h2>
+        <div className="kk-field-box mt-1.5 rounded-xl border border-line bg-canvas p-2 focus-within:border-civic focus-within:bg-white">
           <textarea
             value={grievance}
             onChange={(event) => setGrievance(event.target.value)}
-            rows={3}
+            rows={2}
             placeholder={L(
               lang,
-              'जैसे: ठेकेदार ने 6 दिन की मजदूरी नहीं दी…',
-              'e.g. The contractor has not paid 6 days of wages…'
+              'जैसे: मेरी 1 दिन की ₹200 मजदूरी अभी तक नहीं मिली। ठेकेदार पैसे देने से मना कर रहा है।',
+              'e.g. My wages for 1 day have not been paid. The contractor is refusing to pay.'
             )}
-            className="w-full resize-none bg-transparent px-1.5 py-1 text-[14px] font-semibold leading-snug text-ink outline-none placeholder:text-ink/35"
+            className="w-full resize-none bg-transparent text-[13px] font-medium leading-relaxed text-ink outline-none placeholder:text-ink/40"
           />
         </div>
+
         <button
           type="button"
+          data-kk-cta="saffron"
           onClick={toggleVoice}
           disabled={!sttSupported && isListening}
-          className={`kk-tap mt-2 flex min-h-13 w-full items-center justify-center gap-2 rounded-2xl text-[14px] font-extrabold ${
-            isListening ? 'bg-alert text-white' : 'bg-ink text-white'
+          className={`kk-tap mt-2.5 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl text-[14.5px] font-bold text-white ${
+            isListening ? 'bg-alert' : 'bg-saffron hover:bg-saffron-deep'
           }`}
         >
-          {isListening ? <MicOff size={19} strokeWidth={2.6} /> : <Mic size={19} strokeWidth={2.6} />}
+          {isListening ? <MicOff size={18} strokeWidth={2.4} /> : <Mic size={18} strokeWidth={2.4} />}
           {isListening
-            ? L(lang, 'सुनना बंद करें', 'Stop listening')
-            : L(lang, 'बोलकर बताएं', 'Speak instead of typing')}
+            ? L(lang, 'सुनना बंद करें', 'Stop Listening')
+            : L(lang, 'बोलकर बताएं', 'Speak Instead of Typing')}
         </button>
       </Card>
 
@@ -359,144 +365,108 @@ export default function ClaimRouter({
         <SkeletonCard
           lang={lang}
           hi="AI दस्तावेज़ पढ़कर दावा लिख रहा है…"
-          en="AI is reading the document and drafting your claim…"
+          en="AI is drafting your official claim…"
           rows={3}
         />
       ) : null}
 
       {error ? (
-        <div className="flex items-start gap-2 rounded-2xl bg-alert-tint px-3.5 py-3 text-[13px] font-bold leading-snug text-alert">
+        <div className="flex items-start gap-2 rounded-xl border border-alert/25 bg-alert-tint px-3.5 py-3 text-[13px] font-bold leading-snug text-alert">
           <AlertTriangle size={18} className="mt-0.5 shrink-0" />
           <span>{error}</span>
         </div>
       ) : null}
 
-      {!claim ? (
-        <Button tone="saffron" icon={Sparkles} onClick={draftClaim} loading={processing} disabled={processing}>
-          {L(lang, 'दावा तैयार करें', 'Draft the claim')}
-        </Button>
-      ) : null}
-
-      {claim ? (
-        <div className="kk-fade space-y-3">
-          <div className="kk-seal-in rounded-card bg-ink p-4 text-white shadow-phone">
-            <div className="flex items-start gap-3">
-              <span className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-white/12">
-                {!sealErr ? (
-                  <img
-                    src="/assets/claim-seal.gif"
-                    alt=""
-                    onError={() => setSealErr(true)}
-                    className="h-full w-full object-cover"
-                  />
-                ) : (
-                  <Building2 size={22} strokeWidth={2.4} className="text-saffron" />
-                )}
-              </span>
-              <div className="min-w-0 flex-1">
-                <div className="text-[10px] font-black uppercase tracking-[0.16em] text-white/60">
-                  {L(lang, 'दावा यहाँ जाएगा', 'Routed to')}
-                </div>
-                <div className="mt-0.5 text-[15px] font-extrabold leading-snug">{authority}</div>
-              </div>
-              <SpeakerButton
-                lang={lang}
-                tone="light"
-                size="sm"
-                text={L(lang, `यह दावा ${authority} को भेजा जाएगा।`, `This claim goes to ${authority}.`)}
-              />
-            </div>
-            <div className="mt-3 flex items-center gap-2 rounded-xl bg-white/10 px-3 py-2">
-              <Landmark size={15} className="text-white/70" strokeWidth={2.6} />
-              <span className="text-[11px] font-bold text-white/75">
-                {L(lang, 'मजदूरी विवाद → श्रम आयुक्त', 'Wage dispute → Labour Commissioner')}
-              </span>
-            </div>
+      {/* 4px Civic Blue Left-Bordered ROUTED AUTHORITY Card */}
+      <Card className="border border-line border-l-4 border-l-civic p-4">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 text-[11.5px] font-bold uppercase tracking-wider text-ink-soft">
+            <Landmark size={14} className="text-civic" strokeWidth={2.3} />
+            <span>{L(lang, 'भेजा जाने वाला विभाग · ROUTED TO', 'ROUTED TO')}</span>
           </div>
+          {claim?.amount_disputed_inr ? (
+            <span className="kk-pill rounded-full border border-alert/25 bg-alert-tint px-2.5 py-0.5 text-[11px] font-bold text-alert tabular-nums">
+              {inr(claim.amount_disputed_inr)}
+            </span>
+          ) : null}
+        </div>
 
-          <div className="grid grid-cols-2 gap-2">
-            <div className="min-w-0 rounded-card bg-alert-tint p-3 ring-1 ring-alert/25">
-              <div className="text-[10px] font-black uppercase tracking-wide text-alert">
-                {L(lang, 'दावा राशि', 'Claim amount')}
-              </div>
-              <div className="mt-0.5 truncate text-2xl font-black tabular-nums text-red-800">
-                {inr(claim.amount_disputed_inr)}
-              </div>
-            </div>
-            <div className="min-w-0 rounded-card bg-canvas p-3 ring-1 ring-line">
-              <div className="text-[10px] font-black uppercase tracking-wide text-ink-soft">
-                {L(lang, 'ठेकेदार', 'Employer')}
-              </div>
-              <div className="mt-0.5 truncate text-[13px] font-extrabold text-ink">
-                {claim.employer_name || '—'}
-              </div>
-            </div>
-          </div>
+        <h3 className="mt-1.5 text-[16px] font-extrabold leading-snug text-civic-deep">{authority}</h3>
+        <p className="mt-0.5 text-[12.5px] font-medium text-ink-soft">
+          {L(
+            lang,
+            'समाधान पोर्टल (labour.gov.in) · मजदूरी विवाद',
+            'Samadhan Portal (labour.gov.in) · Wage Dispute'
+          )}
+        </p>
 
-          <Card>
-            <SectionHeading
-              lang={lang}
-              hi="दावे का नमूना"
-              en="Claim preview"
-              icon={FileText}
-              action={<SpeakerButton lang={lang} text={activeLetter} size="sm" />}
-            />
-            <div className="mt-2">
-              <Segmented
-                lang={lang}
-                value={langTab}
-                onChange={setLangTab}
-                options={[
-                  { value: 'hi', icon: Landmark, hi: 'हिन्दी', en: 'Hindi' },
-                  { value: 'en', icon: FileText, hi: 'अंग्रेज़ी', en: 'English' },
-                ]}
-              />
-            </div>
-            <pre className="kk-mono mt-2 max-h-56 overflow-y-auto whitespace-pre-wrap break-words rounded-2xl bg-canvas p-3 text-[11.5px] font-medium leading-relaxed text-ink ring-1 ring-line">
-{activeLetter || L(lang, 'पत्र तैयार नहीं हुआ।', 'No letter was generated.')}
-            </pre>
-            {claim.extracted_fields ? (
-              <div className="mt-2 flex flex-wrap gap-1.5">
-                {Object.entries(claim.extracted_fields)
-                  .slice(0, 6)
-                  .map(([key, value]) => {
-                    const text = String(value ?? '');
-                    const display = text.length > 36 ? `${text.slice(0, 34)}…` : text;
-                    return (
-                      <span
-                        key={key}
-                        className="rounded-lg bg-ink/6 px-2 py-1 text-[10px] font-bold text-ink-soft"
-                      >
-                        {key.replace(/_/g, ' ')}: {display}
-                      </span>
-                    );
-                  })}
-              </div>
-            ) : null}
-          </Card>
-
+        <div className="mt-3 space-y-2">
           <Button
-            tone="emeraldDark"
+            tone="civic"
             icon={pdfState === 'done' ? Check : Download}
-            onClick={savePdf}
+            onClick={handleDownloadPdf}
+            loading={processing}
+            disabled={processing}
           >
             {pdfState === 'done'
-              ? L(lang, 'पीडीएफ डाउनलोड हुई', 'PDF downloaded')
-              : L(lang, 'पीडीएफ दावा डाउनलोड करें', 'Download PDF claim')}
+              ? L(lang, 'आधिकारिक दावा PDF डाउनलोड हुई', 'Official Claim PDF Downloaded')
+              : L(lang, 'आधिकारिक दावा PDF डाउनलोड करें', 'Download Official Claim PDF')}
           </Button>
+
+          {!claim && (grievance.trim() || imageFile) ? (
+            <button
+              type="button"
+              data-kk-outline="true"
+              onClick={draftClaim}
+              disabled={processing}
+              className="kk-tap flex min-h-11 w-full items-center justify-center gap-1.5 rounded-xl border border-line bg-white text-[13px] font-bold text-civic"
+            >
+              <Sparkles size={15} strokeWidth={2.3} />
+              {L(lang, 'AI से द्विभाषी दावा पत्र देखें', 'Preview Bilingual Letter (AI)')}
+            </button>
+          ) : null}
+        </div>
+      </Card>
+
+      {/* Bilingual Letter Preview once generated */}
+      {claim ? (
+        <Card className="kk-fade">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-[15px] font-bold text-civic-deep">
+              {L(lang, 'आधिकारिक दावा पत्र', 'Official Claim Letter')}
+            </h3>
+            <SpeakerButton lang={lang} text={activeLetter} tone="soft" size="sm" />
+          </div>
+
+          <div className="mt-2.5">
+            <Segmented
+              lang={lang}
+              value={langTab}
+              onChange={setLangTab}
+              options={[
+                { value: 'hi', icon: Landmark, hi: 'हिन्दी', en: 'Hindi' },
+                { value: 'en', icon: FileText, hi: 'अंग्रेज़ी', en: 'English' },
+              ]}
+            />
+          </div>
+
+          <pre className="kk-mono mt-2.5 max-h-52 overflow-y-auto whitespace-pre-wrap break-words rounded-xl border border-line bg-canvas p-3 text-[12px] font-medium leading-relaxed text-ink">
+{activeLetter || L(lang, 'पत्र तैयार नहीं हुआ।', 'No letter was generated.')}
+          </pre>
 
           <button
             type="button"
+            data-kk-outline="true"
             onClick={() => {
               setClaim(null);
               setPdfState('idle');
             }}
-            className="kk-tap flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl bg-white text-[13px] font-bold text-ink-soft ring-1 ring-line"
+            className="kk-tap mt-3 flex min-h-11 w-full items-center justify-center gap-1.5 rounded-xl border border-line bg-white text-[13px] font-bold text-ink-soft"
           >
-            <ScanLine size={16} strokeWidth={2.6} />
-            {L(lang, 'नया दावा बनाएं', 'Draft another claim')}
+            <RotateCcw size={15} strokeWidth={2.3} />
+            {L(lang, 'नया दावा तैयार करें', 'Reset Claim Draft')}
           </button>
-        </div>
+        </Card>
       ) : null}
     </div>
   );

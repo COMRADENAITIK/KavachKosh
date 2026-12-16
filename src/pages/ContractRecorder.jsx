@@ -6,17 +6,16 @@ import {
   CalendarDays,
   Check,
   Copy,
-  IndianRupee,
   MapPin,
   Mic,
-  Play,
   RotateCcw,
   Sparkles,
   Square,
   Users,
+  Volume2,
 } from 'lucide-react';
 import SpeakerButton from '../components/SpeakerButton';
-import { Button, Card, Pill, Segmented, SectionHeading, SkeletonCard } from '../components/ui';
+import { Button, Card, Pill, Segmented, SkeletonCard } from '../components/ui';
 import { useVoice } from '../hooks/useVoice';
 import { clock, inr, L, shortDate } from '../components/lib/i18n';
 import { makeDemoContractAudio, pickAudioMimeType } from '../components/lib/media';
@@ -27,7 +26,7 @@ import { saveContractLocal } from '../db/localStore';
 import { sanitizeText, sanitizeWageAmount } from '../services/sanitize';
 import { playProofSealed, playRecordStart, playRecordStop, playTap } from '../services/soundFx';
 
-const DEFAULT_WAVE = [0.35, 0.55, 0.85, 0.6, 0.95, 0.65, 0.8, 0.5, 0.35];
+const DEFAULT_WAVE = [0.32, 0.52, 0.84, 0.62, 0.96, 0.66, 0.82, 0.48, 0.34];
 
 function readOptionalPosition() {
   if (typeof navigator === 'undefined' || !navigator.geolocation?.getCurrentPosition) {
@@ -48,9 +47,7 @@ function readOptionalPosition() {
 }
 
 /**
- * Screen 1 of the worker journey: record the verbal agreement, turn it into a
- * structured contract, and stamp it with a SHA-256 proof the contractor cannot
- * quietly edit later.
+ * Page 2: Voice Agreement Recorder + SHA-256 Tamper-Evident Proof Seal.
  */
 export default function ContractRecorder({
   lang,
@@ -165,16 +162,16 @@ export default function ContractRecorder({
           data = await extractVerbalContract(blob, lang);
         } catch {
           data = {
-            employer_name: L(lang, 'रमेश वर्मा (ठेकेदार)', 'Ramesh Verma (Contractor)'),
-            work_type: L(lang, 'चिनाई का काम', 'Masonry work'),
+            employer_name: L(lang, 'रमेश वर्मा (ठेकेदार)', 'Ramesh Verma'),
+            work_type: L(lang, 'निर्माण कार्य', 'Construction'),
             daily_wage_inr: 700,
             duration_days: 15,
             start_date: timestamp.slice(0, 10),
             location: L(lang, 'सेक्टर 62 साइट', 'Sector 62 site'),
             transcript_original: L(
               lang,
-              'रोज 700 रुपये, 15 दिन चिनाई का काम।',
-              'Rs 700 a day, 15 days of masonry work.'
+              'रोज 700 रुपये, 15 दिन निर्माण कार्य।',
+              'Rs 700 a day, 15 days of construction work.'
             ),
             summary_spoken: L(
               lang,
@@ -193,7 +190,7 @@ export default function ContractRecorder({
         const cleanData = {
           ...data,
           employer_name: sanitizeText(data?.employer_name, { maxLength: 120, allowNewlines: false }) || 'Unknown Employer',
-          work_type: sanitizeText(data?.work_type, { maxLength: 120, allowNewlines: false }) || 'General Labour',
+          work_type: sanitizeText(data?.work_type, { maxLength: 120, allowNewlines: false }) || 'Construction',
           daily_wage_inr: sanitizeWageAmount(data?.daily_wage_inr, { min: 0, max: 100000 }),
           duration_days: Math.max(1, Math.min(3650, Math.round(Number(data?.duration_days || 1)) || 1)),
           location:
@@ -256,97 +253,105 @@ export default function ContractRecorder({
 
   const startRecording = async () => {
     setError('');
-    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
       setError(
         L(
           lang,
-          'इस फ़ोन में माइक्रोफ़ोन नहीं खुला। डेमो ऑडियो दबाएं।',
-          'Microphone is not available here. Use the demo audio instead.'
+          'इस डिवाइस पर माइक नहीं मिला। नीचे डेमो ऑडियो चला कर देखें।',
+          'Microphone unavailable on this browser. Use the sample audio below to see the proof card.'
         )
       );
       return;
     }
 
     try {
+      gpsPromiseRef.current = readOptionalPosition();
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       streamRef.current = stream;
       chunksRef.current = [];
       const mimeType = pickAudioMimeType();
       const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
-      recorderRef.current = recorder;
 
       recorder.ondataavailable = (event) => {
-        if (event.data && event.data.size > 0) chunksRef.current.push(event.data);
-      };
-      recorder.onstop = () => {
-        stopWaveform();
-        const blob = new Blob(chunksRef.current, { type: mimeType || 'audio/webm' });
-        stream.getTracks().forEach((track) => track.stop());
-        streamRef.current = null;
-        if (blob.size > 0) processAudio(blob, 'microphone');
-        else
-          setError(
-            L(lang, 'आवाज़ रिकॉर्ड नहीं हुई। फिर बोलें।', 'No audio captured. Please try again.')
-          );
+        if (event.data?.size > 0) chunksRef.current.push(event.data);
       };
 
-      gpsPromiseRef.current = readOptionalPosition();
+      recorder.onstop = () => {
+        stopWaveform();
+        stream.getTracks().forEach((track) => track.stop());
+        const blob = new Blob(chunksRef.current, { type: mimeType || 'audio/webm' });
+        if (blob.size > 0) processAudio(blob, 'microphone');
+        else setError(L(lang, 'आवाज़ साफ़ नहीं आई। दोबारा बोलें।', 'No audio captured. Please try again.'));
+      };
+
+      recorderRef.current = recorder;
       recorder.start();
-      playRecordStart();
       startWaveform(stream);
+      playRecordStart();
       setSeconds(0);
       setRecording(true);
-      speak(
-        L(lang, 'बोलिए। ठेकेदार का नाम, काम, और रोज की मजदूरी बताइए।', 'Speak now. Say the employer name, the work, and the daily wage.'),
-        lang
-      );
     } catch {
+      gpsPromiseRef.current = null;
+      stopWaveform();
       setError(
         L(
           lang,
-          'माइक्रोफ़ोन की अनुमति नहीं मिली। डेमो ऑडियो दबाएं।',
-          'Microphone permission was blocked. Use the demo audio.'
+          'माइक की अनुमति नहीं मिली। ब्राउज़र में माइक अनुमति दें या डेमो चलाएं।',
+          'Microphone permission denied. Allow microphone access or use sample audio.'
         )
       );
     }
   };
 
   const stopRecording = () => {
-    setRecording(false);
-    playRecordStop();
-    stopWaveform();
-    try {
-      recorderRef.current?.stop();
-    } catch {
-      /* recorder may already be idle */
+    if (recorderRef.current?.state === 'recording') {
+      playRecordStop();
+      recorderRef.current.stop();
     }
-    recorderRef.current = null;
+    stopWaveform();
+    setRecording(false);
   };
 
-  const useDemoAudio = useCallback(() => {
+  const useDemoAudio = useCallback(async () => {
     playTap();
-    setSeconds(0);
-    processAudio(makeDemoContractAudio(), 'sample');
+    setError('');
+    const blob = makeDemoContractAudio();
+    await processAudio(blob, 'demo_audio');
   }, [processAudio]);
 
   useEffect(() => {
-    if (sampleTrigger > 0 && sampleTrigger !== handledSampleRef.current) {
-      handledSampleRef.current = sampleTrigger;
-      useDemoAudio();
-    }
+    if (!sampleTrigger || sampleTrigger === handledSampleRef.current) return;
+    handledSampleRef.current = sampleTrigger;
+    useDemoAudio();
   }, [sampleTrigger, useDemoAudio]);
 
   const replayAudio = () => {
-    if (!blobRef.current) return;
-    try {
-      audioRef.current?.pause?.();
-      const url = URL.createObjectURL(blobRef.current);
-      const audio = new Audio(url);
-      audioRef.current = audio;
-      audio.onended = () => URL.revokeObjectURL(url);
-      audio.play();
-    } catch {
-      /* playback is a nicety, never a blocker */
+    playTap();
+    const blob = blobRef.current || contract?.audio_blob;
+    if (blob instanceof Blob) {
+      try {
+        const url = URL.createObjectURL(blob);
+        if (audioRef.current) audioRef.current.pause();
+        const audio = new Audio(url);
+        audioRef.current = audio;
+        audio.onended = () => URL.revokeObjectURL(url);
+        audio.play().catch(() => {});
+        return;
+      } catch {
+        /* fall back to spoken summary below */
+      }
+    }
+    if (contract) {
+      speak(
+        contract.transcript_original ||
+          contract.summary_spoken ||
+          L(
+            lang,
+            `रोज ${contract.daily_wage_inr} रुपये, ${contract.duration_days} दिन।`,
+            `${contract.daily_wage_inr} rupees per day for ${contract.duration_days} days.`
+          ),
+        lang
+      );
     }
   };
 
@@ -371,26 +376,27 @@ export default function ContractRecorder({
     : '';
 
   return (
-    <div className="space-y-3.5 px-4 pb-4 pt-4">
-      <Card className="flex items-start gap-3">
+    <div className="space-y-3 px-4 pb-5 pt-3.5">
+      <Card className="flex items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
-          <h1 className="text-[22px] font-black leading-tight tracking-tight text-ink">
-            {L(lang, 'समझौता रिकॉर्ड करें', 'Record the agreement')}
+          <h1 className="text-[19px] font-bold leading-snug text-civic-deep">
+            {L(lang, 'समझौता रिकॉर्ड करें', 'Record Agreement')}
           </h1>
-          <p className="mt-1 text-[13px] font-semibold leading-snug text-ink-soft">
+          <p className="mt-0.5 text-[13px] font-medium leading-snug text-ink-soft">
             {L(
               lang,
-              'साइट पर बोला गया वादा यहाँ पक्का हो जाता है।',
-              'The promise made on site becomes proof here.'
+              'साइट पर बोला गया वादा पक्का सबूत बनता है',
+              'Spoken site promise becomes verified proof'
             )}
           </p>
         </div>
         <SpeakerButton
           lang={lang}
+          tone="solid"
           text={L(
             lang,
-            'बड़ा लाल बटन दबाएं और ठेकेदार से कहें — रोज कितना, कितने दिन, कौन सा काम।',
-            'Press the big red button and ask the contractor: how much per day, how many days, which work.'
+            'बोलें बटन दबाएं और ठेकेदार से कहें — रोज कितना, कितने दिन, कौन सा काम।',
+            'Tap Speak and record the daily wage, work type, and number of days.'
           )}
         />
       </Card>
@@ -400,77 +406,88 @@ export default function ContractRecorder({
         value={mode}
         onChange={setMode}
         options={[
-          { value: 'single', icon: Mic, hi: 'एक मज़दूर', en: 'Single worker' },
-          { value: 'group', icon: Users, hi: 'समूह ब्रीफिंग', en: 'Group briefing' },
+          { value: 'single', icon: Mic, hi: 'एक मज़दूर', en: 'Single Worker' },
+          { value: 'group', icon: Users, hi: 'समूह ब्रीफिंग', en: 'Group Briefing' },
         ]}
       />
 
-      <Card className="flex flex-col items-center pb-5 pt-6">
-        <div className="relative flex items-center justify-center">
-          {recording ? <span className="kk-ring absolute h-36 w-36 rounded-full" /> : null}
+      {/* Voice Recorder Studio */}
+      <Card className="flex flex-col items-center px-4 pb-4 pt-3.5">
+        <p className="text-center text-[13.5px] font-medium text-ink-soft">
+          {L(lang, 'रोज़ मजदूरी, काम और दिन बोलें', 'Speak daily wage, work type & days')}
+        </p>
+
+        <div className="relative mt-3 flex items-center justify-center">
+          {recording ? <span className="kk-ring absolute h-[120px] w-[120px] rounded-full" /> : null}
           <button
             type="button"
+            data-kk-cta="saffron"
             onClick={recording ? stopRecording : startRecording}
             disabled={processing}
             aria-label={
               recording ? L(lang, 'रिकॉर्डिंग रोकें', 'Stop recording') : L(lang, 'रिकॉर्डिंग शुरू करें', 'Start recording')
             }
-            className={`kk-tap relative flex h-36 w-36 flex-col items-center justify-center gap-1 rounded-full text-white shadow-phone disabled:opacity-60 ${
+            className={`kk-tap relative flex h-[120px] w-[120px] flex-col items-center justify-center gap-1 rounded-full text-white ring-[6px] disabled:opacity-60 ${
               recording
-                ? 'bg-alert'
-                : 'bg-gradient-to-br from-saffron to-saffron-deep'
+                ? 'bg-alert ring-alert-tint'
+                : 'bg-saffron ring-saffron-tint shadow-lift hover:bg-saffron-deep'
             }`}
           >
             {recording ? (
-              <Square size={40} strokeWidth={2.6} fill="currentColor" />
+              <Square size={32} strokeWidth={2.5} fill="currentColor" />
             ) : (
-              <Mic size={44} strokeWidth={2.4} />
+              <Mic size={36} strokeWidth={2.3} />
             )}
-            <span className="text-[12px] font-extrabold uppercase tracking-wider">
-              {recording
-                ? L(lang, 'रोकें', 'Stop')
-                : L(lang, 'बोलें', 'Speak')}
+            <span className="text-[11.5px] font-bold tracking-wide">
+              {recording ? L(lang, 'रोकें · STOP', 'STOP · रोकें') : 'SPEAK / बोलें'}
             </span>
           </button>
         </div>
 
-        <div className="mt-4 flex items-center gap-2.5">
+        {/* 9-Bar Waveform */}
+        <div className="mt-3 flex flex-col items-center gap-1">
+          <div className="flex h-6 items-end justify-center gap-1.5" aria-hidden="true">
+            {waveLevels.map((level, bar) => (
+              <span
+                key={bar}
+                className={`block w-1 rounded-full transition-transform duration-100 ${
+                  recording
+                    ? liveAnalyser
+                      ? 'h-6 origin-bottom bg-alert'
+                      : 'kk-bar h-5 bg-alert'
+                    : 'h-6 origin-bottom bg-saffron/70'
+                }`}
+                style={
+                  recording && !liveAnalyser
+                    ? { animationDelay: `${bar * 0.08}s` }
+                    : { transform: `scaleY(${level.toFixed(2)})` }
+                }
+              />
+            ))}
+          </div>
+
           {recording ? (
-            <>
-              <span className="flex h-5 items-end gap-[3px]" aria-hidden="true">
-                {waveLevels.map((level, bar) => (
-                  <span
-                    key={bar}
-                    className={`block w-[3px] rounded-full bg-alert transition-transform duration-100 ${
-                      liveAnalyser ? 'h-5 origin-bottom' : 'kk-bar h-4'
-                    }`}
-                    style={
-                      liveAnalyser
-                        ? { transform: `scaleY(${level.toFixed(2)})` }
-                        : { animationDelay: `${bar * 0.08}s` }
-                    }
-                  />
-                ))}
-              </span>
-              <span className="text-lg font-black tabular-nums text-alert">{clock(seconds)}</span>
+            <div className="flex items-center gap-2">
+              <span className="text-base font-extrabold tabular-nums text-alert">{clock(seconds)}</span>
               <Pill tone="crimson">{L(lang, 'सुन रहे हैं', 'Listening')}</Pill>
-            </>
+            </div>
           ) : (
-            <span className="text-[12px] font-semibold text-ink-soft">
-              {L(lang, 'एक बार में 60 सेकंड तक', 'Up to 60 seconds at a time')}
+            <span className="text-[12px] font-medium text-ink-soft">
+              {L(lang, 'रिकॉर्ड करने के लिए दबाएं · 60 सेकंड तक', 'Tap to record · up to 60 sec')}
             </span>
           )}
         </div>
 
         {!isOnline || error ? (
-          <div className="mt-4 w-full">
+          <div className="mt-3.5 w-full">
             <button
               type="button"
+              data-kk-outline="true"
               onClick={useDemoAudio}
               disabled={processing || recording}
-              className="kk-tap flex min-h-11 w-full items-center justify-center gap-2 rounded-2xl bg-ink/6 text-[12.5px] font-bold text-ink ring-1 ring-line disabled:opacity-50"
+              className="kk-tap flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-civic/30 bg-civic-soft px-3 text-[13px] font-bold text-civic disabled:opacity-50"
             >
-              <Sparkles size={15} strokeWidth={2.5} className="text-saffron-deep" />
+              <Sparkles size={15} strokeWidth={2.4} />
               {L(lang, 'ऑफ़लाइन / डेमो ऑडियो चलाएं', 'Use offline sample contract audio')}
             </button>
           </div>
@@ -487,136 +504,88 @@ export default function ContractRecorder({
       ) : null}
 
       {error ? (
-        <div className="flex items-start gap-2 rounded-2xl bg-alert-tint px-3.5 py-3 text-[13px] font-bold leading-snug text-alert">
+        <div className="flex items-start gap-2 rounded-xl border border-alert/25 bg-alert-tint px-3.5 py-3 text-[13px] font-bold leading-snug text-alert">
           <AlertTriangle size={18} className="mt-0.5 shrink-0" />
           <span>{error}</span>
         </div>
       ) : null}
 
       {contract ? (
-        <Card className="kk-fade">
-          <div className="flex items-start justify-between gap-2">
-            <div>
-              <SectionHeading lang={lang} hi="समझौता पत्र" en="Contract card" icon={BadgeCheck} />
-              <p className="mt-1 text-[11px] font-bold uppercase tracking-wide text-ink-soft">
-                {contract.briefing_mode === 'group'
-                  ? L(lang, 'समूह ब्रीफिंग', 'Group briefing')
-                  : L(lang, 'एक मज़दूर', 'Single worker')}
-                {' · '}
-                {shortDate(contract.start_date || contract.proof_timestamp, lang)}
-              </p>
+        <Card className="kk-seal-in border border-line border-l-4 border-l-proof p-3.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-1.5 text-[11.5px] font-bold uppercase tracking-wide text-proof">
+              <BadgeCheck size={15} strokeWidth={2.6} className="shrink-0" />
+              <span>{L(lang, 'सत्यापित समझौता सबूत', 'VERIFIED CONTRACT PROOF')}</span>
             </div>
-            <SpeakerButton lang={lang} text={summaryText} tone="solid" />
-          </div>
-
-          <div className="mt-3 grid grid-cols-2 gap-2.5">
-            <div className="col-span-2 flex items-center justify-between gap-3 rounded-2xl bg-ink px-4 py-3.5 text-white shadow-card">
-              <div className="min-w-0">
-                <div className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-white/70">
-                  <IndianRupee size={11} strokeWidth={3} />
-                  {L(lang, 'तय रोज़ मजदूरी', 'Agreed daily wage')}
-                </div>
-                <div className="kk-display mt-1 flex items-baseline gap-1">
-                  <span className="text-[32px] font-extrabold leading-none tracking-tight tabular-nums">
-                    {inr(contract.daily_wage_inr)}
-                  </span>
-                  <span className="text-[12px] font-semibold text-white/70">
-                    /{L(lang, 'दिन', 'day')}
-                  </span>
-                </div>
-              </div>
-              <div className="text-right">
-                <div className="text-[10.5px] font-semibold text-white/70">
-                  {L(lang, 'कुल करार', 'Total Contract')}
-                </div>
-                <div className="mt-0.5 text-[12px] font-bold text-[#ffb77d] tabular-nums">
-                  {contract.duration_days} {L(lang, 'दिन', 'days')} × {inr(contract.daily_wage_inr)}
-                </div>
-                <div className="kk-display text-[17px] font-extrabold text-[#fe932c] tabular-nums">
-                  = {inr(Number(contract.daily_wage_inr) * Number(contract.duration_days))}
-                </div>
-              </div>
-            </div>
-
-            <div className="min-w-0 rounded-2xl bg-canvas p-3 ring-1 ring-line">
-              <div className="text-[10.5px] font-bold uppercase tracking-wider text-ink-soft">
-                {L(lang, 'ठेकेदार', 'Employer')}
-              </div>
-              <div className="mt-0.5 truncate text-[13.5px] font-extrabold text-ink">
-                {contract.employer_name}
-              </div>
-            </div>
-
-            <div className="min-w-0 rounded-2xl bg-canvas p-3 ring-1 ring-line">
-              <div className="text-[10.5px] font-bold uppercase tracking-wider text-ink-soft">
-                {L(lang, 'काम', 'Work type')}
-              </div>
-              <div className="mt-0.5 truncate text-[13.5px] font-extrabold text-ink">
-                {contract.work_type}
-              </div>
-            </div>
-
-            <div className="col-span-2 flex items-center gap-2.5 rounded-2xl bg-canvas p-3 ring-1 ring-line">
-              <MapPin size={16} className="shrink-0 text-ink-soft" />
-              <span className="min-w-0 flex-1 truncate text-[13px] font-bold text-ink">
-                {contract.location}
-              </span>
-              <CalendarDays size={16} className="shrink-0 text-ink-soft" />
-              <span className="text-[12px] font-bold text-ink-soft">
-                {shortDate(contract.start_date, lang)}
-              </span>
-            </div>
-          </div>
-
-          {contract.proof_hash ? (
-            <div className="kk-seal-in mt-3 rounded-2xl bg-proof-tint p-3 ring-1 ring-proof/30">
-              <div className="flex items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-[#85f8c4] px-2.5 py-1 text-[10.5px] font-extrabold uppercase tracking-wide text-[#005137]">
-                  <BadgeCheck size={13} strokeWidth={2.8} />
-                  {L(lang, 'SHA-256 मोहर पक्की हुई', 'SHA-256 Proof Sealed')}
-                </span>
-                <button
-                  type="button"
-                  onClick={copyHash}
-                  className="kk-tap inline-flex min-h-8 items-center gap-1 rounded-full bg-white px-2.5 py-1 text-[11px] font-bold text-ink ring-1 ring-line"
-                >
-                  {copied ? <Check size={12} strokeWidth={3} /> : <Copy size={12} strokeWidth={3} />}
-                  {copied ? L(lang, 'कॉपी हुआ', 'Copied') : L(lang, 'कॉपी', 'Copy')}
-                </button>
-              </div>
-              <div className="mt-2 rounded-xl bg-white px-3 py-2 ring-1 ring-proof/20">
-                <p className="kk-mono break-all text-[10.5px] font-semibold leading-snug text-ink">
-                  {contract.proof_hash}
-                </p>
-              </div>
-              <p className="mt-1.5 text-[10.5px] font-semibold text-[#005137]/80">
-                {L(lang, 'समय', 'Stamped')}: {new Date(contract.proof_timestamp).toLocaleString(lang === 'hi-IN' ? 'hi-IN' : 'en-IN')}
-              </p>
-            </div>
-          ) : null}
-
-          <div className="mt-3 flex gap-2">
-            <button
-              type="button"
-              onClick={replayAudio}
-              className="kk-tap inline-flex min-h-12 flex-1 items-center justify-center gap-2 rounded-2xl bg-white text-[13px] font-bold text-ink ring-1 ring-line"
-            >
-              <Play size={16} strokeWidth={2.6} />
-              {L(lang, 'अपनी आवाज़ सुनें', 'Hear recording')}
-            </button>
             <button
               type="button"
               onClick={() => onContract?.(null)}
-              className="kk-tap inline-flex min-h-12 items-center justify-center gap-2 rounded-2xl bg-white px-3 text-[13px] font-bold text-ink-soft ring-1 ring-line"
+              aria-label={L(lang, 'नया रिकॉर्ड करें', 'Record again')}
+              title={L(lang, 'फिर से रिकॉर्ड करें', 'Redo')}
+              className="kk-tap inline-flex h-8 shrink-0 items-center gap-1 rounded-full border border-line bg-white px-2.5 text-[11px] font-semibold text-ink-soft"
             >
-              <RotateCcw size={16} strokeWidth={2.6} />
+              <RotateCcw size={12} strokeWidth={2.3} />
               {L(lang, 'फिर से', 'Redo')}
             </button>
           </div>
 
-          <div className="mt-3">
-            <Button tone="emeraldDark" iconRight={ArrowRight} onClick={onGoLedger}>
-              {L(lang, 'रोज का हिसाब शुरू करें', 'Start daily wage log')}
+          <div className="kk-display mt-1.5 text-[19px] font-extrabold leading-snug text-civic-deep tabular-nums">
+            {inr(contract.daily_wage_inr)} / {L(lang, 'दिन', 'day')} · {contract.duration_days}{' '}
+            {L(lang, 'दिन', 'days')} = {inr(Number(contract.daily_wage_inr) * Number(contract.duration_days))}
+          </div>
+
+          <p className="mt-0.5 text-[13px] font-medium text-ink-soft">
+            {L(lang, 'ठेकेदार', 'Employer')}: <strong className="font-semibold text-ink">{contract.employer_name}</strong> ·{' '}
+            {contract.work_type}
+          </p>
+
+          <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11.5px] font-medium text-ink-soft">
+            <span className="inline-flex items-center gap-1">
+              <MapPin size={12} className="shrink-0" />
+              {contract.location}
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <CalendarDays size={12} className="shrink-0" />
+              {shortDate(contract.start_date, lang)}
+            </span>
+          </div>
+
+          {contract.proof_hash ? (
+            <div className="mt-2 space-y-1">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="kk-pill inline-flex items-center gap-1.5 rounded-full border border-proof/25 bg-proof-tint px-2.5 py-0.5 text-[11.5px] font-bold text-proof">
+                  <Check size={12} strokeWidth={3} />
+                  {L(lang, 'SHA-256 सबूत पक्का हुआ', 'SHA-256 Proof Sealed')}
+                </span>
+                <button
+                  type="button"
+                  data-kk-outline="true"
+                  onClick={copyHash}
+                  className="kk-tap inline-flex min-h-8 items-center gap-1 rounded-full border border-line bg-white px-2.5 py-0.5 text-[11px] font-bold text-ink"
+                >
+                  {copied ? <Check size={12} strokeWidth={2.8} className="text-proof" /> : <Copy size={12} strokeWidth={2.4} />}
+                  {copied ? L(lang, 'कॉपी हुआ', 'Copied') : L(lang, 'हॅश कॉपी', 'Copy Hash')}
+                </button>
+              </div>
+              <p className="kk-mono truncate rounded-lg border border-line bg-canvas px-2.5 py-1 text-[10px] text-ink-soft">
+                {contract.proof_hash}
+              </p>
+            </div>
+          ) : null}
+
+          <div className="mt-3 grid grid-cols-2 gap-2.5">
+            <button
+              type="button"
+              data-kk-outline="true"
+              onClick={replayAudio}
+              className="kk-tap kk-surface inline-flex min-h-12 items-center justify-center gap-1.5 rounded-xl border border-line bg-white px-3 text-[14px] font-semibold text-ink"
+            >
+              <Volume2 size={17} strokeWidth={2.3} />
+              {L(lang, 'सबूत सुनें', 'Hear Proof')}
+            </button>
+
+            <Button tone="civic" size="md" iconRight={ArrowRight} onClick={onGoLedger}>
+              {L(lang, 'हिसाब लिखें', 'Log Wages')}
             </Button>
           </div>
         </Card>
@@ -625,7 +594,7 @@ export default function ContractRecorder({
       {!contract ? (
         <div className="space-y-2.5">
           {!voiceVideoErr ? (
-            <div className="overflow-hidden rounded-card bg-white p-1.5 shadow-card ring-1 ring-line/70">
+            <div className="kk-surface overflow-hidden rounded-card border border-line bg-white p-1.5 shadow-card">
               <video
                 src="/assets/voice-lock.mp4"
                 poster={!proofImgErr ? '/assets/voice-proof.png' : undefined}
@@ -635,24 +604,25 @@ export default function ContractRecorder({
                 playsInline
                 aria-label={L(lang, 'आवाज़ से सुरक्षित सबूत', 'Voice to verified proof')}
                 onError={() => setVoiceVideoErr(true)}
-                className="kk-img-outline aspect-[16/9] max-h-36 w-full rounded-xl object-cover"
+                className="kk-img-outline aspect-[16/9] max-h-36 w-full rounded-lg object-cover"
               />
             </div>
           ) : !proofImgErr ? (
-            <div className="overflow-hidden rounded-card bg-white p-1.5 shadow-card ring-1 ring-line/70">
+            <div className="kk-surface overflow-hidden rounded-card border border-line bg-white p-1.5 shadow-card">
               <img
                 src="/assets/voice-proof.png"
                 alt={L(lang, 'आवाज़ से सुरक्षित सबूत', 'Voice to verified proof')}
                 onError={() => setProofImgErr(true)}
-                className="kk-img-outline aspect-[16/9] max-h-36 w-full rounded-xl object-cover"
+                className="kk-img-outline aspect-[16/9] max-h-36 w-full rounded-lg object-cover"
               />
             </div>
           ) : null}
-          <div className="rounded-2xl bg-ink/5 px-4 py-3 text-[12px] font-semibold leading-relaxed text-ink-soft">
+
+          <div className="kk-surface rounded-xl border border-line bg-white px-3.5 py-2.5 text-[12.5px] font-medium leading-relaxed text-ink-soft">
             {L(
               lang,
               'सुझाव: ठेकेदार से कहें — “रोज कितना, कितने दिन, कौन सा काम, कहाँ।” यही बात रिकॉर्ड होगी।',
-              'Tip: ask the contractor — “how much per day, how many days, which work, where.” That is what gets recorded.'
+              'Tip: ask the contractor — “how much per day, how many days, which work, where.”'
             )}
           </div>
         </div>

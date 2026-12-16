@@ -27,13 +27,14 @@ export default defineConfig({
         'icon.svg',
         'assets/kavachkosh-logo.png',
         'assets/kavachkosh-logo-192.png',
+        'assets/onboarding-workers.png',
       ],
       manifest: {
         name: 'KavachKosh',
         short_name: 'KavachKosh',
-        description: 'Voice-first AI PWA protecting informal workers from wage theft and welfare leakage.',
-        theme_color: '#1e3a5f',
-        background_color: '#f7f9fb',
+        description: 'Citizen-first worker rights & welfare app protecting informal workers from wage theft.',
+        theme_color: '#0A2E5C',
+        background_color: '#F4F6F9',
         display: 'standalone',
         start_url: '/',
         icons: [
@@ -59,6 +60,7 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,ico,png,svg,json}'],
+        maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
       },
     }),
   ],
