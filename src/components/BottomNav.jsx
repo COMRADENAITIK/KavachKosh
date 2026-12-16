@@ -39,7 +39,7 @@ export default function BottomNav({ tab, onChange, lang = 'hi-IN', alertCount = 
                 {active ? (
                   <span
                     aria-hidden="true"
-                    className="absolute inset-x-3 top-0 h-[3px] rounded-b bg-civic"
+                    className="kk-nav-indicator absolute inset-x-3 top-0 h-[3px] rounded-b bg-civic"
                   />
                 ) : null}
 

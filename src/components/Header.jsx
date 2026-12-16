@@ -4,6 +4,7 @@ import {
   Cloud,
   Contrast,
   Lock,
+  PlayCircle,
   RefreshCw,
   Settings,
   ShieldCheck,
@@ -35,6 +36,7 @@ export default function Header({
   worker,
   onSyncNow,
   onRunSampleContract,
+  onReplaySplash,
   onDeleteAllData,
   variant = 'app',
 }) {
@@ -86,6 +88,13 @@ export default function Header({
     setSettingsOpen(false);
     setConfirmDelete(false);
     onRunSampleContract?.();
+  };
+
+  const handleReplaySplash = () => {
+    playTap();
+    setSettingsOpen(false);
+    setConfirmDelete(false);
+    onReplaySplash?.();
   };
 
   const handleConfirmDelete = async () => {
@@ -365,6 +374,23 @@ export default function Header({
                 ) : null}
               </div>
             </div>
+
+            {/* Replay Intro Animation */}
+            {onReplaySplash ? (
+              <button
+                type="button"
+                onClick={handleReplaySplash}
+                className="kk-tap kk-surface flex min-h-12 w-full items-center justify-between rounded-xl border border-line bg-white px-3.5 py-2.5 text-left text-[12.5px] font-bold text-ink"
+              >
+                <span className="flex items-center gap-2">
+                  <PlayCircle size={15} className="text-civic" />
+                  {L(lang, 'इंट्रो एनीमेशन फिर देखें', 'Replay Intro Animation')}
+                </span>
+                <span className="rounded-full border border-line bg-canvas px-2 py-0.5 text-[10px] font-bold uppercase text-ink-soft">
+                  {L(lang, 'वीडियो', 'Intro')}
+                </span>
+              </button>
+            ) : null}
 
             {/* Discreet Offline / Exhibition Helper */}
             {onRunSampleContract ? (

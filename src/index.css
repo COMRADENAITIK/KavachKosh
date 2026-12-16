@@ -197,6 +197,10 @@ html.kk-hc .kk-pill {
   border: 1px solid #FFD700 !important;
 }
 
+html.kk-hc .kk-nav-indicator {
+  background-color: transparent !important;
+}
+
 /* ---------- Motion ---------- */
 
 @keyframes kk-ring {

@@ -372,6 +372,7 @@ export default function App() {
         worker={worker}
         onSyncNow={runCloudSync}
         onRunSampleContract={handleRunSampleContract}
+        onReplaySplash={() => setShowSplash(true)}
         onDeleteAllData={handleDeleteAllData}
       />
       <main key={tab} className="min-w-0 flex-1 kk-tab-enter">

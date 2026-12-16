@@ -27,6 +27,7 @@ export default defineConfig({
         'icon.svg',
         'assets/kavachkosh-logo.png',
         'assets/kavachkosh-logo-192.png',
+        'assets/kavachkosh-splash.mp4',
         'assets/onboarding-workers.png',
       ],
       manifest: {
@@ -59,7 +60,7 @@ export default defineConfig({
         ],
       },
       workbox: {
-        globPatterns: ['**/*.{js,css,html,ico,png,svg,json}'],
+        globPatterns: ['**/*.{js,css,html,ico,png,svg,json,mp4}'],
         maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
       },
     }),
